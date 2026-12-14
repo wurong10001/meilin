@@ -1,0 +1,226 @@
+/**
+ * chatbot-web 服务器端 —— Cloudflare Worker 入口
+ *
+ * 【架构】
+ *   用户浏览器（静态页）──→  CF Worker（/api/chat）──→  第三方 AI 域名
+ *                            CF 只做流量代理，Key 只在这里
+ *
+ * 【环境变量】（在 CF 网页端：Worker → 设置 → 变量和机密 添加）
+ *   URL    第三方 AI 域名（OpenAI 兼容），如 https://api.deepseek.com/v1
+ *   KEY    令牌（API Key），类型选 Secret，保存后不可见
+ *   MODEL  默认模型名（可选），如 deepseek-chat
+ *
+ * 【安全设计】
+ *   1. KEY 只存在于服务端环境变量，前端代码、响应里都没有
+ *      用户打开开发者工具（Network / Sources / Application）都看不到 Key
+ *   2. /api/config 只回传「是否已配置」和默认模型名，绝不回传 Key 或域名
+ *   3. /api/chat 校验同源：别的网站无法直接调你的接口白嫖
+ *   4. 静态页由 CF Assets 托管，访问根目录只返回网页
+ *
+ * 【本地开发】
+ *   把 key 放到 .dev.vars（不要提交）：
+ *     URL="https://api.deepseek.com/v1"
+ *     KEY="sk-..."
+ *   然后 npx wrangler dev   或   node index.js
+ */
+
+const DEFAULT_BASE = 'https://api.deepseek.com/v1'
+
+function json(status, obj) {
+  return new Response(JSON.stringify(obj), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8' }
+  })
+}
+
+/** 从环境变量读配置 */
+function getConfig(env) {
+  env = env || {}
+  return {
+    apiBase: (env.URL || DEFAULT_BASE).replace(/\/+$/, ''),
+    apiKey: env.KEY || '',
+    model: env.MODEL || 'deepseek-chat'
+  }
+}
+
+/** 同源校验：防止别的网站直接调 /api/chat 盗用你的 Key */
+function isSameOrigin(request) {
+  const origin = request.headers.get('Origin')
+  if (!origin) return true // 非浏览器请求放行
+  try {
+    return new URL(origin).host === new URL(request.url).host
+  } catch {
+    return false
+  }
+}
+
+async function apiChat(request, cfg) {
+  if (!cfg.apiKey) {
+    return json(500, {
+      error: { message: '服务器还没配置 KEY：Cloudflare → Worker → 设置 → 变量和机密 → 添加 URL 和 KEY。' }
+    })
+  }
+
+  let payload
+  try {
+    payload = await request.json()
+  } catch {
+    return json(400, { error: { message: '请求体不是合法 JSON' } })
+  }
+
+  const messages = Array.isArray(payload?.messages) ? payload.messages : []
+  if (!messages.length) {
+    return json(400, { error: { message: 'messages 不能为空' } })
+  }
+
+  const body = {
+    model: payload.model || cfg.model,
+    messages,
+    temperature: typeof payload.temperature === 'number' ? payload.temperature : 0.7,
+    stream: true
+  }
+  if (payload.max_tokens) body.max_tokens = payload.max_tokens
+
+  let upstream
+  try {
+    // CF 代理转发到第三方 AI 域名
+    upstream = await fetch(`${cfg.apiBase}/chat/completions`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${cfg.apiKey}`
+      },
+      body: JSON.stringify(body)
+    })
+  } catch (e) {
+    return json(502, { error: { message: '连不上上游 AI 接口：' + (e?.message || e) } })
+  }
+
+  if (!upstream.ok || !upstream.body) {
+    const text = await upstream.text().catch(() => '')
+    return json(upstream.status || 502, {
+      error: { message: `上游接口返回 ${upstream.status}：${text.slice(0, 300)}` }
+    })
+  }
+
+  // 直接透传上游 SSE 流（上游自己会发 data: [DONE]）
+  return new Response(upstream.body, {
+    status: 200,
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform'
+    }
+  })
+}
+
+async function apiModels(cfg) {
+  if (!cfg.apiKey) return json(500, { error: { message: '服务器没配 KEY' } })
+  let r
+  try {
+    r = await fetch(`${cfg.apiBase}/models`, {
+      headers: { Authorization: `Bearer ${cfg.apiKey}` }
+    })
+  } catch {
+    return json(502, { error: { message: '连不上上游接口' } })
+  }
+  const text = await r.text().catch(() => '')
+  let data = {}
+  try {
+    data = JSON.parse(text)
+  } catch {}
+  if (!r.ok) return json(r.status, data)
+  return json(200, {
+    data: (data.data || data.models || [])
+      .map((m) => (typeof m === 'string' ? m : m.id))
+      .filter(Boolean)
+  })
+}
+
+/** 只回传非敏感信息：模型名 + 是否已配好服务端 Key */
+function apiConfig(cfg) {
+  return json(200, { model: cfg.model, hasKey: !!cfg.apiKey })
+}
+
+const handler = {
+  async fetch(request, env) {
+    const url = new URL(request.url)
+    const cfg = getConfig(env)
+
+    if (url.pathname === '/api/chat') {
+      if (request.method !== 'POST') return json(405, { error: { message: '只支持 POST' } })
+      if (!isSameOrigin(request)) return json(403, { error: { message: '禁止跨站调用' } })
+      return apiChat(request, cfg)
+    }
+    if (url.pathname === '/api/models' && request.method === 'GET') return apiModels(cfg)
+    if (url.pathname === '/api/config' && request.method === 'GET') return apiConfig(cfg)
+    if (url.pathname.startsWith('/api/')) return json(404, { error: { message: 'Not Found' } })
+
+    // 其他路径：返回静态网页（CF Assets 托管）
+    if (env?.ASSETS?.fetch) return env.ASSETS.fetch(request)
+    return new Response('Not Found', { status: 404 })
+  }
+}
+
+export default handler
+
+/* ================= 本地开发：零依赖 Node 服务器 ================= */
+/*   node index.js  →  http://localhost:3000                           */
+/*   用环境变量传入：URL=... KEY=... node index.js                     */
+/*   CF 部署时这段不执行（Worker 里没有 node:http）。                   */
+if (typeof process !== 'undefined' && process.versions?.node && !globalThis.CF_WORKER) {
+  const http = await import('node:http')
+  const fs = await import('node:fs')
+  const path = await import('node:path')
+  const { fileURLToPath } = await import('node:url')
+  const __dirname = path.dirname(fileURLToPath(import.meta.url))
+  const PUBLIC = path.join(__dirname, 'public')
+
+  const MIME = {
+    '.html': 'text/html; charset=utf-8',
+    '.css': 'text/css; charset=utf-8',
+    '.js': 'text/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.svg': 'image/svg+xml',
+    '.ico': 'image/x-icon'
+  }
+
+  const env = { URL: process.env.URL, KEY: process.env.KEY, MODEL: process.env.MODEL }
+  const cfg = getConfig(env)
+  const PORT = parseInt(process.env.PORT || '3000', 10)
+
+  http
+    .createServer(async (req, res) => {
+      const url = new URL(req.url, 'http://localhost')
+      if (url.pathname.startsWith('/api/')) {
+        const chunks = []
+        for await (const c of req) chunks.push(c)
+        const init = { method: req.method, headers: req.headers }
+        if (chunks.length) init.body = Buffer.concat(chunks)
+        // 用真实 Host 头构造 URL，保证同源校验在本地也正确
+        const base = 'http://' + (req.headers.host || 'localhost:' + PORT)
+        const r = await handler.fetch(new Request(base + req.url, init), env)
+        const head = Object.fromEntries(r.headers.entries())
+        head['Access-Control-Allow-Origin'] = '*'
+        res.writeHead(r.status, head)
+        res.end(Buffer.from(await r.arrayBuffer()))
+        return
+      }
+      let p = decodeURIComponent(url.pathname)
+      if (p === '/') p = '/index.html'
+      const file = path.join(PUBLIC, path.normalize(p).replace(/^(\.\.[\/\\])+/, ''))
+      fs.stat(file, (err, st) => {
+        if (err || !st.isFile()) {
+          res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' })
+          res.end('404 Not Found')
+          return
+        }
+        res.writeHead(200, { 'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream' })
+        fs.createReadStream(file).pipe(res)
+      })
+    })
+    .listen(PORT, () => {
+      console.log('chatbot-web 本地服务：http://localhost:' + PORT)
+      console.log('  上游：' + cfg.apiBase + '/chat/completions')
+      console.log('  KEY ：' + (cfg.apiKey ? '已配置（' + cfg.apiKey.slice(0, 4) + '…）' : '未配置（用 URL=... KEY=... 启动）'))
+    })
+}
