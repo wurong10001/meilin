@@ -1,4 +1,4 @@
-# chatbot-web
+# meilin
 
 ChatGPT 风格的 AI 聊天网页。纯静态前端 + Cloudflare Worker 服务端代理。
 
@@ -20,7 +20,7 @@ ChatGPT 风格的 AI 聊天网页。纯静态前端 + Cloudflare Worker 服务�
 
 1. Fork 或推送本仓库到 GitHub（建议**私有**仓库）
 2. 登录 Cloudflare → **Workers & Pages** → 创建 → 选择 **从 GitHub 仓库部署 Worker**
-3. 选择 `chatbot-web` 仓库，构建配置：
+3. 选择 `meilin` 仓库，构建配置：
    - 构建命令留空（或 `npm run build`，无构建步骤）
    - 部署目录 / Main：`index.js`
    - 静态资源目录：`public`

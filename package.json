@@ -1,7 +1,7 @@
 {
-  "name": "chatbot-web",
+  "name": "meilin",
   "version": "1.0.0",
-  "description": "ChatGPT 风格的 chatbot 网页（Node 服务器端 + 静态前端，可部署 Cloudflare Pages/Workers）",
+  "description": "Meilin · ChatGPT 风格聊天网页（CF Worker 代理，可自建模型提供商）",
   "main": "index.js",
   "type": "module",
   "scripts": {

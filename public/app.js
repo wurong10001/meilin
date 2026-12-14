@@ -1,4 +1,4 @@
-/* chatbot-web 前端
+/* meilin 前端
  *
  * 顶栏模型下拉按分组显示：
  *   免费       —— 服务端配置的模型（Key 在 CF 环境变量，永远开放）
@@ -165,7 +165,7 @@
       html +=
         '<div class="msg ' + m.role + '">' +
         '<div class="avatar">' + (m.role === 'user' ? '我' : 'AI') + '</div>' +
-        '<div class="body"><div class="role">' + (m.role === 'user' ? '我' : 'Chatbot') + '</div>' +
+        '<div class="body"><div class="role">' + (m.role === 'user' ? '我' : 'Meilin') + '</div>' +
         '<div class="content">' + (m.role === 'user' ? esc(m.content) : md(m.content)) + '</div>'
       if (m.role === 'assistant' && !state.streaming && i === c.messages.length - 1) {
         html += '<div class="msg-actions"><button data-regen="1">重新生成</button><button data-copymsg="' + i + '">复制</button></div>'
@@ -472,7 +472,7 @@
     div.className = 'msg assistant streaming'
     div.innerHTML =
       '<div class="avatar">AI</div>' +
-      '<div class="body"><div class="role">Chatbot</div>' +
+      '<div class="body"><div class="role">Meilin</div>' +
       '<div class="content"><div class="typing"><i></i><i></i><i></i></div></div></div>'
     inner.appendChild(div)
     scrollToBottom()

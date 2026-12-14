@@ -1,5 +1,5 @@
 /**
- * chatbot-web 服务器端 —— Cloudflare Worker 入口
+ * meilin 服务器端 —— Cloudflare Worker 入口
  *
  * 【架构】
  *   用户浏览器（静态页）──→  CF Worker（/api/chat）──→  第三方 AI 域名
@@ -219,7 +219,7 @@ if (typeof process !== 'undefined' && process.versions?.node && !globalThis.CF_W
       })
     })
     .listen(PORT, () => {
-      console.log('chatbot-web 本地服务：http://localhost:' + PORT)
+      console.log('meilin 本地服务：http://localhost:' + PORT)
       console.log('  上游：' + cfg.apiBase + '/chat/completions')
       console.log('  KEY ：' + (cfg.apiKey ? '已配置（' + cfg.apiKey.slice(0, 4) + '…）' : '未配置（用 URL=... KEY=... 启动）'))
     })
