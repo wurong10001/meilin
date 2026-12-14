@@ -1,8 +1,8 @@
 /* chatbot-web 前端
  *
- * 两种模式：
- *   server  —— 走服务器 /api/chat，Key 在 CF Worker 环境变量里（默认，最安全）
- *   custom  —— 用户自己在设置里填 OpenAI 兼容接口，浏览器直连
+ * 顶栏模型下拉按分组显示：
+ *   免费       —— 服务端配置的模型（Key 在 CF 环境变量，永远开放）
+ *   提供商1/2… —— 用户自己在设置里添加并勾选接入的模型（浏览器直连）
  *
  * 前端代码里没有任何服务端 Key。
  */
@@ -29,14 +29,12 @@
     chats: LS.get('chats', []),
     activeId: null,
     settings: LS.get('settings', {
-      mode: 'server',
-      model: '',
-      customBase: '',
-      customKey: '',
-      customModel: '',
+      serverModel: '',      // 免费模型
       temperature: 0.7,
       system: ''
     }),
+    providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
+    active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
     streaming: false,
     ctrl: null,
     serverConfig: { model: '', hasKey: false }
@@ -47,7 +45,7 @@
   var inputEl = $('input')
 
   function uid() {
-    return 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+    return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
   }
 
   function toast(msg) {
@@ -58,20 +56,24 @@
     toast._t = setTimeout(function () { t.classList.remove('show') }, 2200)
   }
 
-  /* ---------------- 会话管理 ---------------- */
+  function saveAll() {
+    LS.set('chats', state.chats)
+    LS.set('settings', state.settings)
+    LS.set('providers', state.providers)
+    LS.set('activeModel', state.active)
+  }
 
-  function saveChats() { LS.set('chats', state.chats) }
-  function saveSettings() { LS.set('settings', state.settings) }
+  /* ---------------- 会话管理 ---------------- */
 
   function activeChat() {
     return state.chats.filter(function (c) { return c.id === state.activeId })[0] || null
   }
 
   function newChat(switchTo) {
-    var c = { id: uid(), title: '新对话', messages: [], at: Date.now() }
+    var c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '新对话', messages: [], at: Date.now() }
     state.chats.unshift(c)
     state.activeId = c.id
-    saveChats()
+    saveAll()
     renderSidebar()
     renderMessages()
     inputEl.focus()
@@ -82,7 +84,7 @@
     state.chats = state.chats.filter(function (c) { return c.id !== id })
     if (state.activeId === id) state.activeId = state.chats[0] ? state.chats[0].id : null
     if (!state.chats.length) newChat(true)
-    saveChats()
+    saveAll()
     renderSidebar()
     renderMessages()
   }
@@ -109,7 +111,7 @@
       n.onclick = function (e) {
         if (e.target.getAttribute('data-del')) return
         state.activeId = n.getAttribute('data-id')
-        saveChats()
+        saveAll()
         renderSidebar()
         renderMessages()
         closeSidebarMobile()
@@ -138,11 +140,6 @@
     try { return window.MD.render(text) } catch (e) { return '<pre>' + esc(text) + '</pre>' }
   }
 
-  function avatarHtml(role) {
-    if (role === 'user') return '<div class="avatar">我</div>'
-    return '<div class="avatar">AI</div>'
-  }
-
   function renderMessages() {
     var c = activeChat()
     if (!c || !c.messages.length) {
@@ -166,8 +163,8 @@
     var html = '<div class="messages-inner">'
     c.messages.forEach(function (m, i) {
       html +=
-        '<div class="msg ' + m.role + '" data-mid="' + i + '">' +
-        avatarHtml(m.role) +
+        '<div class="msg ' + m.role + '">' +
+        '<div class="avatar">' + (m.role === 'user' ? '我' : 'AI') + '</div>' +
         '<div class="body"><div class="role">' + (m.role === 'user' ? '我' : 'Chatbot') + '</div>' +
         '<div class="content">' + (m.role === 'user' ? esc(m.content) : md(m.content)) + '</div>'
       if (m.role === 'assistant' && !state.streaming && i === c.messages.length - 1) {
@@ -186,24 +183,21 @@
       b.onclick = function () {
         var c = activeChat()
         if (!c || state.streaming) return
-        c.messages.pop() // 删掉上一条 AI 回复
-        var lastUser = c.messages[c.messages.length - 1]
-        saveChats()
+        c.messages.pop()
+        saveAll()
         renderMessages()
-        if (lastUser && lastUser.role === 'user') streamReply(c)
+        if (c.messages.length && c.messages[c.messages.length - 1].role === 'user') streamReply(c)
       }
     })
     messagesEl.querySelectorAll('[data-copymsg]').forEach(function (b) {
       b.onclick = function () {
-        var c = activeChat()
-        var m = c.messages[+b.getAttribute('data-copymsg')]
+        var m = activeChat().messages[+b.getAttribute('data-copymsg')]
         if (!m) return
         copyText(m.content)
         b.textContent = '已复制'
         setTimeout(function () { b.textContent = '复制' }, 1200)
       }
     })
-    // 代码块复制按钮
     messagesEl.querySelectorAll('.code-head .copy').forEach(function (b) {
       b.onclick = function () {
         var code = b.closest('.code-wrap').querySelector('code')
@@ -228,14 +222,91 @@
   }
 
   function scrollToBottom() {
-    requestAnimationFrame(function () {
-      messagesEl.scrollTop = messagesEl.scrollHeight
-    })
+    requestAnimationFrame(function () { messagesEl.scrollTop = messagesEl.scrollHeight })
   }
 
   function autoGrow() {
     inputEl.style.height = 'auto'
     inputEl.style.height = Math.min(inputEl.scrollHeight, 200) + 'px'
+  }
+
+  /* ---------------- 顶栏：模型下拉（按分组） ---------------- */
+
+  function renderModelSelect() {
+    var sel = $('model-select')
+    var html = ''
+    var cur = modelValue(state.active)
+
+    // 分组 1：免费（服务端模型）
+    var freeModels = state.serverConfig.hasKey ? null : null
+    html += '<optgroup label="免费">'
+    var defaultModels = state.serverConfig.hasKey ? [] : []
+    // 服务端模型列表来自 /api/models；没拉到就用设置的默认模型名
+    var freeList = state.freeModels && state.freeModels.length
+      ? state.freeModels
+      : [state.settings.serverModel || state.serverConfig.model || '默认模型']
+    freeList.forEach(function (m) {
+      html += '<option value="server:' + esc(m) + '"' + (cur === 'server:' + m ? ' selected' : '') + '>' + esc(m) + '</option>'
+    })
+    html += '</optgroup>'
+
+    // 分组 2+：用户添加的提供商
+    state.providers.forEach(function (p) {
+      if (!p.models || !p.models.length) return
+      html += '<optgroup label="' + esc(p.name || '提供商') + '">'
+      p.models.forEach(function (m) {
+        var v = p.id + ':' + m
+        html += '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(m) + '</option>'
+      })
+      html += '</optgroup>'
+    })
+
+    sel.innerHTML = html
+    sel.value = cur
+    if (sel.value !== cur) {
+      // 当前选中模型已不存在，回落到免费模型
+      var first = freeList[0] || ''
+      state.active = { type: 'server', model: first }
+      sel.value = 'server:' + first
+      saveAll()
+    }
+  }
+
+  function modelValue(a) {
+    if (!a) return ''
+    return a.type === 'server' ? 'server:' + (a.model || '') : (a.pid || '') + ':' + (a.model || '')
+  }
+
+  async function refreshFreeModels() {
+    try {
+      var r = await fetch('/api/models')
+      var d = await r.json()
+      state.freeModels = d.data || []
+    } catch (e) {
+      state.freeModels = []
+    }
+    renderModelSelect()
+    // 同步设置里的 datalist
+    var dl = $('model-options')
+    if (dl) dl.innerHTML = (state.freeModels || []).map(function (m) { return '<option value="' + esc(m) + '">' }).join('')
+  }
+
+  async function refreshServerStatus() {
+    try {
+      var r = await fetch('/api/config')
+      var d = await r.json()
+      state.serverConfig = d
+      var badge = $('key-badge')
+      if (d.hasKey) {
+        badge.textContent = '免费可用'
+        badge.classList.add('ok')
+      } else {
+        badge.textContent = '服务器未配 Key'
+        badge.classList.remove('ok')
+      }
+    } catch (e) {
+      $('key-badge').textContent = '服务器异常'
+    }
   }
 
   /* ---------------- 对话请求 ---------------- */
@@ -251,37 +322,42 @@
     return arr
   }
 
-  /** 服务器模式：POST /api/chat（SSE）；自定义模式：直连第三方 */
+  /** 按当前选中模型发请求 */
   function requestChat(messages, onDelta, signal) {
-    var settings = state.settings
-    if (settings.mode === 'custom') {
-      var base = (settings.customBase || '').trim().replace(/\/+$/, '')
-      if (!base) return Promise.reject(new Error('请先在设置里填写接口地址'))
-      if (!settings.customKey) return Promise.reject(new Error('请先在设置里填写令牌'))
+    var a = state.active
+    var temperature = typeof state.settings.temperature === 'number' ? state.settings.temperature : 0.7
+
+    if (a && a.type === 'provider') {
+      var p = state.providers.filter(function (x) { return x.id === a.pid })[0]
+      if (!p) return Promise.reject(new Error('提供商不存在，请在设置里重新选择模型'))
+      var base = (p.baseURL || '').trim().replace(/\/+$/, '')
+      if (!base) return Promise.reject(new Error('该提供商没填域名'))
+      if (!p.apiKey) return Promise.reject(new Error('该提供商没填令牌'))
       return fetchSSE(base + '/chat/completions', {
         headers: {
           'Content-Type': 'application/json',
-          Authorization: 'Bearer ' + settings.customKey
+          Authorization: 'Bearer ' + p.apiKey
         },
         body: JSON.stringify({
-          model: settings.customModel || 'gpt-4o-mini',
+          model: a.model,
           messages: messages,
-          temperature: typeof settings.temperature === 'number' ? settings.temperature : 0.7,
+          temperature: temperature,
           stream: true
         })
       }, onDelta, signal)
     }
+
+    // 免费模型：走服务器代理
     return fetchSSE('/api/chat', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        model: settings.model || undefined,
+        model: a && a.model ? a.model : undefined,
         messages: messages,
-        temperature: typeof settings.temperature === 'number' ? settings.temperature : 0.7
+        temperature: temperature
       })
     }, onDelta, signal)
   }
 
-  /** 发流式请求，逐块回调 onDelta(text)；返回完整文本的 Promise */
   function fetchSSE(url, init, onDelta, signal) {
     return fetch(url, Object.assign({ method: 'POST' }, init, { signal: signal })).then(function (res) {
       if (!res.ok || !res.body) {
@@ -334,7 +410,7 @@
     c.messages.push({ role: 'user', content: text })
     if (c.title === '新对话') c.title = text.slice(0, 26) + (text.length > 26 ? '…' : '')
     c.at = Date.now()
-    saveChats()
+    saveAll()
     inputEl.value = ''
     autoGrow()
     renderSidebar()
@@ -347,10 +423,9 @@
     state.ctrl = new AbortController()
     setBusy(true)
 
-    // 插入一个空的 AI 消息，流式追加
     var msg = { role: 'assistant', content: '' }
     c.messages.push(msg)
-    var node = renderStreamingShell(c, msg)
+    var node = renderStreamingShell()
     var typingShown = false
 
     requestChat(
@@ -362,7 +437,9 @@
           if (tp) tp.remove()
         }
         msg.content += delta
-        updateStreamingNode(node, msg)
+        var content = node.querySelector('.content')
+        content.textContent = msg.content
+        scrollToBottom()
       },
       state.ctrl.signal
     )
@@ -380,12 +457,12 @@
         state.streaming = false
         state.ctrl = null
         setBusy(false)
-        saveChats()
-        renderMessages() // 重新渲染出操作按钮
+        saveAll()
+        renderMessages()
       })
   }
 
-  function renderStreamingShell(c, msg) {
+  function renderStreamingShell() {
     var inner = messagesEl.querySelector('.messages-inner')
     if (!inner) {
       renderMessages()
@@ -394,7 +471,7 @@
     var div = document.createElement('div')
     div.className = 'msg assistant streaming'
     div.innerHTML =
-      avatarHtml('assistant') +
+      '<div class="avatar">AI</div>' +
       '<div class="body"><div class="role">Chatbot</div>' +
       '<div class="content"><div class="typing"><i></i><i></i><i></i></div></div></div>'
     inner.appendChild(div)
@@ -402,119 +479,155 @@
     return div
   }
 
-  function updateStreamingNode(node, msg) {
-    var content = node.querySelector('.content')
-    // 流式时直接用文本，结束后再走 markdown
-    content.textContent = msg.content
-    scrollToBottom()
-  }
-
   function setBusy(b) {
     $('send').hidden = b
     $('stop').hidden = !b
   }
 
-  /* ---------------- 设置 ---------------- */
+  /* ---------------- 设置：提供商管理 ---------------- */
 
-  function openSettings() {
-    var s = state.settings
-    $('s-model').value = s.model || state.serverConfig.model || ''
-    $('s-temp').value = typeof s.temperature === 'number' ? s.temperature : 0.7
-    $('s-system').value = s.system || ''
-    $('s-base').value = s.customBase || ''
-    $('s-key').value = s.customKey || ''
-    $('s-cmodel').value = s.customModel || ''
-    switchMode(s.mode === 'custom' ? 'custom' : 'server')
-    $('settings-modal').hidden = false
+  function renderProviderList() {
+    var box = $('provider-list')
+    if (!state.providers.length) {
+      box.innerHTML = '<div class="muted tiny">还没添加提供商。在下面填写域名和令牌。</div>'
+      return
+    }
+    box.innerHTML = state.providers
+      .map(function (p) {
+        return (
+          '<div class="provider-item">' +
+          '<div class="p-info"><b>' + esc(p.name || '提供商') + '</b>' +
+          '<span class="muted tiny">' + esc(p.baseURL || '') + '</span></div>' +
+          '<div class="p-meta muted tiny">' + (p.models ? p.models.length : 0) + ' 个模型已接入</div>' +
+          '<button class="p-del" data-pdel="' + p.id + '" title="删除提供商">✕</button>' +
+          '</div>'
+        )
+      })
+      .join('')
+    box.querySelectorAll('[data-pdel]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-pdel')
+        var p = state.providers.filter(function (x) { return x.id === id })[0]
+        if (!p) return
+        if (!confirm('删除提供商「' + (p.name || '未命名') + '」及其接入的模型？')) return
+        state.providers = state.providers.filter(function (x) { return x.id !== id })
+        if (state.active && state.active.type === 'provider' && state.active.pid === id) {
+          state.active = { type: 'server', model: state.settings.serverModel || '' }
+        }
+        saveAll()
+        renderProviderList()
+        renderModelSelect()
+        toast('已删除')
+      }
+    })
   }
 
-  function switchMode(mode) {
-    state.settings.mode = mode
-    $('mode-server').classList.toggle('on', mode === 'server')
-    $('mode-custom').classList.toggle('on', mode === 'custom')
-    $('panel-server').hidden = mode !== 'server'
-    $('panel-custom').hidden = mode !== 'custom'
+  /** 拉取提供商的模型列表，渲染 checkbox */
+  async function fetchProviderModels() {
+    var name = $('p-name').value.trim()
+    var base = $('p-base').value.trim().replace(/\/+$/, '')
+    var key = $('p-key').value.trim()
+    var st = $('p-fetch-status')
+    var box = $('p-models')
+
+    if (!base) { st.textContent = '请填写域名'; st.className = 'fetch-status err'; return }
+    if (!key) { st.textContent = '请填写令牌'; st.className = 'fetch-status err'; return }
+
+    st.textContent = '获取中…'
+    st.className = 'fetch-status'
+    box.innerHTML = ''
+
+    try {
+      var res = await fetch(base + '/models', {
+        headers: { Authorization: 'Bearer ' + key }
+      })
+      if (!res.ok) {
+        var t = await res.text().catch(function () { return '' })
+        throw new Error('HTTP ' + res.status + (t ? '：' + t.slice(0, 120) : ''))
+      }
+      var data = await res.json()
+      var list = (data.data || data.models || [])
+        .map(function (m) { return typeof m === 'string' ? m : m.id })
+        .filter(Boolean)
+      if (!list.length) throw new Error('该接口没有返回模型列表')
+
+      // 编辑中的草稿：存在 pending，保存时提交
+      state._pending = { name: name || base.replace(/^https?:\/\//, '').split('/')[0], baseURL: base, apiKey: key, fetched: list }
+
+      st.textContent = '✓ 拿到 ' + list.length + ' 个模型，打勾选择要接入的：'
+      st.className = 'fetch-status ok'
+      renderModelChecks(list, [])
+    } catch (e) {
+      st.textContent = '✕ ' + (e && e.message ? e.message : String(e))
+      st.className = 'fetch-status err'
+      state._pending = null
+    }
   }
 
+  function renderModelChecks(list, checked) {
+    var box = $('p-models')
+    box.innerHTML = list
+      .map(function (m) {
+        var on = checked.indexOf(m) >= 0 ? ' checked' : ''
+        return (
+          '<label class="model-check">' +
+          '<input type="checkbox" value="' + esc(m) + '"' + on + ' data-mcheck />' +
+          '<span>' + esc(m) + '</span>' +
+          '</label>'
+        )
+      })
+      .join('')
+  }
+
+  /** 保存设置：提交勾选的模型为提供商 */
   function saveSettingsForm() {
     var s = state.settings
-    s.model = $('s-model').value.trim()
+    s.serverModel = $('s-model').value.trim()
     var t = parseFloat($('s-temp').value)
     s.temperature = isNaN(t) ? 0.7 : Math.max(0, Math.min(2, t))
     s.system = $('s-system').value
-    s.customBase = $('s-base').value.trim()
-    s.customKey = $('s-key').value.trim()
-    s.customModel = $('s-cmodel').value.trim()
-    saveSettings()
-    $('settings-modal').hidden = true
-    refreshModelSelect()
-    toast('设置已保存')
-  }
 
-  /* ---------------- 顶栏模型选择 ---------------- */
-
-  async function refreshModelSelect() {
-    var sel = $('model-select')
-    sel.innerHTML = '<option value="">加载中…</option>'
-    var settings = state.settings
-    var list = []
-
-    if (settings.mode === 'custom') {
-      // 自定义模式：直连拉模型列表
-      if (settings.customBase && settings.customKey) {
-        try {
-          var res = await fetch(settings.customBase.replace(/\/+$/, '') + '/models', {
-            headers: { Authorization: 'Bearer ' + settings.customKey }
-          })
-          var data = await res.json()
-          list = (data.data || data.models || []).map(function (m) {
-            return typeof m === 'string' ? m : m.id
-          }).filter(Boolean)
-        } catch (e) {}
-      }
-    } else if (state.serverConfig.hasKey) {
-      try {
-        var r = await fetch('/api/models')
-        var d = await r.json()
-        list = d.data || []
-      } catch (e) {}
-    }
-
-    var cur = settings.mode === 'custom' ? settings.customModel : settings.model
-    if (!list.length) {
-      sel.innerHTML = '<option value="' + esc(cur || '') + '">' + esc(cur || '默认模型') + '</option>'
-      return
-    }
-    sel.innerHTML = list
-      .map(function (m) {
-        return '<option value="' + esc(m) + '"' + (m === cur ? ' selected' : '') + '>' + esc(m) + '</option>'
+    // pending 提供商：收集勾选
+    if (state._pending) {
+      var checked = []
+      $('p-models').querySelectorAll('[data-mcheck]').forEach(function (cb) {
+        if (cb.checked) checked.push(cb.value)
       })
-      .join('')
-    // 如果当前模型不在列表里，加进去
-    if (cur && list.indexOf(cur) < 0) {
-      sel.innerHTML = '<option value="' + esc(cur) + '" selected>' + esc(cur) + '</option>' + sel.innerHTML
+      if (!checked.length) {
+        toast('至少勾选一个模型再保存')
+        return
+      }
+      state._pending.models = checked
+      state.providers.push(Object.assign({ id: uid() }, state._pending))
+      state._pending = null
+      // 自动切到新提供商的第一个模型
+      var np = state.providers[state.providers.length - 1]
+      state.active = { type: 'provider', pid: np.id, model: checked[0] }
+      toast('已添加提供商，已切换到 ' + checked[0])
+      // 清空表单
+      $('p-name').value = ''
+      $('p-base').value = ''
+      $('p-key').value = ''
+      $('p-models').innerHTML = ''
+      $('p-fetch-status').textContent = ''
     }
-    // 同步给设置里的 datalist
-    var dl = $('model-options')
-    if (dl) dl.innerHTML = list.map(function (m) { return '<option value="' + esc(m) + '">' }).join('')
+
+    saveAll()
+    $('settings-modal').hidden = true
+    renderProviderList()
+    renderModelSelect()
   }
 
-  async function refreshServerStatus() {
-    try {
-      var r = await fetch('/api/config')
-      var d = await r.json()
-      state.serverConfig = d
-      var badge = $('key-badge')
-      if (d.hasKey) {
-        badge.textContent = '已连接'
-        badge.classList.add('ok')
-      } else {
-        badge.textContent = '未配置 Key'
-        badge.classList.remove('ok')
-      }
-    } catch (e) {
-      $('key-badge').textContent = '服务器异常'
-    }
+  function openSettings() {
+    var s = state.settings
+    $('s-model').value = s.serverModel || ''
+    $('s-temp').value = typeof s.temperature === 'number' ? s.temperature : 0.7
+    $('s-system').value = s.system || ''
+    state._pending = null
+    $('p-models').innerHTML = ''
+    $('p-fetch-status').textContent = ''
+    renderProviderList()
+    $('settings-modal').hidden = false
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -530,17 +643,13 @@
       if (!confirm('清空全部对话？此操作不可恢复。')) return
       state.chats = []
       state.activeId = null
-      saveChats()
       newChat(true)
       $('settings-modal').hidden = true
     }
-    $('mode-server').onclick = function () { switchMode('server') }
-    $('mode-custom').onclick = function () { switchMode('custom') }
+    $('p-fetch').onclick = fetchProviderModels
 
     $('send').onclick = send
-    $('stop').onclick = function () {
-      if (state.ctrl) state.ctrl.abort()
-    }
+    $('stop').onclick = function () { if (state.ctrl) state.ctrl.abort() }
     inputEl.addEventListener('input', autoGrow)
     inputEl.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -551,9 +660,13 @@
 
     $('model-select').onchange = function () {
       var v = $('model-select').value
-      if (state.settings.mode === 'custom') state.settings.customModel = v
-      else state.settings.model = v
-      saveSettings()
+      if (v.indexOf('server:') === 0) {
+        state.active = { type: 'server', model: v.slice(7) }
+      } else {
+        var i = v.indexOf(':')
+        state.active = { type: 'provider', pid: v.slice(0, i), model: v.slice(i + 1) }
+      }
+      saveAll()
     }
 
     document.querySelector('.modal-mask').onclick = function () {
@@ -569,7 +682,13 @@
     else state.activeId = state.chats[0].id
     renderSidebar()
     renderMessages()
-    refreshServerStatus().then(refreshModelSelect)
+    refreshServerStatus().then(function () {
+      refreshFreeModels()
+      if (!state.active || (!state.active.model && state.active.type === 'server')) {
+        state.active = { type: 'server', model: state.settings.serverModel || state.serverConfig.model || '' }
+      }
+      renderModelSelect()
+    })
     inputEl.focus()
   }
 

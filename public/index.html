@@ -63,31 +63,35 @@
       <div class="modal-body">
         <header class="modal-head"><h2>设置</h2><button id="settings-close" class="btn-icon">✕</button></header>
         <div class="modal-form">
-          <div class="mode-switch">
-            <button id="mode-server" class="mode-btn on">用服务器配置</button>
-            <button id="mode-custom" class="mode-btn">自定义 OpenAI 接口</button>
-          </div>
+          <!-- 我的模型提供商 -->
+          <section class="sec">
+            <h3>我的模型提供商</h3>
+            <div id="provider-list"></div>
+          </section>
 
-          <div id="panel-server" class="mode-panel">
+          <!-- 添加提供商 -->
+          <section class="sec">
+            <h3>添加模型提供商</h3>
+            <label>名称<input id="p-name" type="text" placeholder="如：OpenAI / 本地 Ollama" /></label>
+            <label>域名（Base URL）<input id="p-base" type="text" placeholder="https://api.openai.com/v1" /></label>
+            <label>令牌（Token）<input id="p-key" type="password" placeholder="sk-…" autocomplete="off" /></label>
+            <button id="p-fetch" class="btn-line">获取支持的模型列表</button>
+            <div id="p-fetch-status" class="fetch-status"></div>
+            <div id="p-models" class="model-checks"></div>
             <div class="modal-note">
-              Key 存在服务器端（Cloudflare Worker 环境变量），浏览器里看不到，最安全。
-              在 Cloudflare → Worker → 设置 → 变量和机密 里配置 <code>URL</code> 和 <code>KEY</code>。
+              填好域名和令牌后点「获取」，在列表里打勾选择要接入的模型。
+              令牌只存在你本机浏览器，不会上传服务器。
             </div>
-            <label>模型<input id="s-model" type="text" list="model-options" placeholder="deepseek-chat" /><datalist id="model-options"></datalist></label>
-          </div>
+          </section>
 
-          <div id="panel-custom" class="mode-panel" hidden>
-            <div class="modal-note">
-              自己填 OpenAI 兼容接口：浏览器<b>直连</b>第三方域名，不经服务器。
-              令牌只存在你本机浏览器（localStorage），不会上传，换设备需重填。
-            </div>
-            <label>接口地址（Base URL）<input id="s-base" type="text" placeholder="https://api.openai.com/v1" /></label>
-            <label>令牌（API Key）<input id="s-key" type="password" placeholder="sk-…" autocomplete="off" /></label>
-            <label>模型<input id="s-cmodel" type="text" placeholder="gpt-4o-mini" /></label>
-          </div>
+          <!-- 通用 -->
+          <section class="sec">
+            <h3>通用</h3>
+            <label>默认免费模型<input id="s-model" type="text" list="model-options" placeholder="deepseek-chat" /><datalist id="model-options"></datalist></label>
+            <label>随机性（temperature）<input id="s-temp" type="number" min="0" max="2" step="0.1" /></label>
+            <label>系统提示词<textarea id="s-system" rows="3" placeholder="你是一个有用的助手"></textarea></label>
+          </section>
 
-          <label>随机性（temperature）<input id="s-temp" type="number" min="0" max="2" step="0.1" /></label>
-          <label>系统提示词<textarea id="s-system" rows="4" placeholder="你是一个有用的助手"></textarea></label>
           <div class="modal-actions">
             <button id="s-clear" class="btn-danger">清空全部对话</button>
             <button id="s-save" class="btn-primary">保存</button>
