@@ -11,5 +11,18 @@
   "engines": {
     "node": ">=18"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "cloudflare": {
+    "bindings": {
+      "URL": {
+        "description": "第三方 AI 域名（OpenAI 兼容），如 https://api.deepseek.com/v1"
+      },
+      "KEY": {
+        "description": "大模型 API 令牌（Secret 类型），如 sk-..."
+      },
+      "MODEL": {
+        "description": "默认模型名（可选），如 deepseek-chat"
+      }
+    }
+  }
 }
