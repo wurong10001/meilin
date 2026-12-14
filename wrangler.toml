@@ -7,10 +7,8 @@ compatibility_date = "2024-11-01"
 directory = "./public"
 binding = "ASSETS"
 
-# 必需的环境变量（部署前校验）。值在 CF 网页端添加，不要写在这里：
+# 可选的服务端环境变量。值在 CF 网页端添加，不要写在这里：
 #   Cloudflare → Workers & Pages → 选 Worker → 设置 → 变量和机密
 #     URL    第三方 AI 域名（类型：文本）   如 https://api.deepseek.com/v1
 #     KEY    令牌（类型：Secret）           如 sk-...
 #     MODEL  默认模型（类型：文本，可选）   如 deepseek-chat
-[secrets]
-required = ["URL", "KEY"]

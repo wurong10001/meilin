@@ -31,7 +31,8 @@
     settings: LS.get('settings', {
       serverModel: '',      // 免费模型
       temperature: 0.7,
-      system: ''
+      system: '',
+      theme: 'system'
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -61,6 +62,28 @@
     LS.set('settings', state.settings)
     LS.set('providers', state.providers)
     LS.set('activeModel', state.active)
+  }
+
+  function applyTheme(theme) {
+    theme = theme || state.settings.theme || 'system'
+    state.settings.theme = theme
+    if (theme === 'light' || theme === 'dark') {
+      document.documentElement.setAttribute('data-theme', theme)
+    } else {
+      document.documentElement.removeAttribute('data-theme')
+    }
+    document.querySelectorAll('.theme-option').forEach(function (b) {
+      var on = b.getAttribute('data-theme') === theme
+      b.classList.toggle('on', on)
+      b.setAttribute('aria-checked', on ? 'true' : 'false')
+    })
+    var dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    var toggle = $('theme-toggle')
+    if (toggle) {
+      toggle.classList.toggle('is-dark', dark)
+      toggle.setAttribute('aria-label', dark ? '切换到浅色主题' : '切换到深色主题')
+      toggle.title = dark ? '当前深色主题，点击切换浅色' : '当前浅色主题，点击切换深色'
+    }
   }
 
   /* ---------------- 会话管理 ---------------- */
@@ -126,7 +149,15 @@
   }
 
   function closeSidebarMobile() {
-    if (window.innerWidth <= 820) $('sidebar').classList.remove('open')
+    if (window.innerWidth <= 820) {
+      $('sidebar').classList.remove('open')
+      $('sidebar-backdrop').setAttribute('aria-hidden', 'true')
+    }
+  }
+
+  function openSidebarMobile() {
+    $('sidebar').classList.add('open')
+    $('sidebar-backdrop').setAttribute('aria-hidden', 'false')
   }
 
   /* ---------------- 消息渲染 ---------------- */
@@ -613,6 +644,7 @@
     }
 
     saveAll()
+    applyTheme(s.theme)
     $('settings-modal').hidden = true
     renderProviderList()
     renderModelSelect()
@@ -623,6 +655,7 @@
     $('s-model').value = s.serverModel || ''
     $('s-temp').value = typeof s.temperature === 'number' ? s.temperature : 0.7
     $('s-system').value = s.system || ''
+    applyTheme(s.theme || 'system')
     state._pending = null
     $('p-models').innerHTML = ''
     $('p-fetch-status').textContent = ''
@@ -633,9 +666,22 @@
   /* ---------------- 事件绑定 ---------------- */
 
   function bind() {
+    document.querySelectorAll('.theme-option').forEach(function (b) {
+      b.onclick = function () {
+        applyTheme(b.getAttribute('data-theme'))
+        saveAll()
+      }
+    })
     $('new-chat').onclick = function () { newChat(true); closeSidebarMobile() }
-    $('collapse-btn').onclick = function () { $('sidebar').classList.remove('open') }
-    $('open-sidebar').onclick = function () { $('sidebar').classList.add('open') }
+    $('collapse-btn').onclick = closeSidebarMobile
+    $('open-sidebar').onclick = openSidebarMobile
+    $('sidebar-backdrop').onclick = closeSidebarMobile
+    $('theme-toggle').onclick = function () {
+      var isDark = state.settings.theme === 'dark' ||
+        (state.settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+      applyTheme(isDark ? 'light' : 'dark')
+      saveAll()
+    }
     $('settings-btn').onclick = openSettings
     $('settings-close').onclick = function () { $('settings-modal').hidden = true }
     $('s-save').onclick = saveSettingsForm
@@ -672,11 +718,21 @@
     document.querySelector('.modal-mask').onclick = function () {
       $('settings-modal').hidden = true
     }
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return
+      if (!$('settings-modal').hidden) {
+        $('settings-modal').hidden = true
+        $('settings-btn').focus()
+      } else {
+        closeSidebarMobile()
+      }
+    })
   }
 
   /* ---------------- 启动 ---------------- */
 
   function boot() {
+    applyTheme(state.settings.theme || 'system')
     bind()
     if (!state.chats.length) newChat(true)
     else state.activeId = state.chats[0].id

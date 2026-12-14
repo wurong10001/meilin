@@ -29,14 +29,14 @@ ChatGPT 风格的 AI 聊天网页。纯静态前端 + Cloudflare Worker 服务�
    - 构建命令留空（或 `npm run build`，无构建步骤）
    - 部署目录 / Main：`index.js`
    - 静态资源目录：`public`
-4. **配置环境变量**（关键）：
+4. **配置服务端模型（可选）**：
    - 进入 Worker → **设置 → 变量和机密 → 添加**
    - `URL` — 第三方 AI 域名（OpenAI 兼容），如 `https://api.deepseek.com/v1`，类型选**文本**
    - `KEY` — 令牌，如 `sk-...`，类型选 **Secret**（保存后不可见）
    - `MODEL` — 默认模型（可选），如 `deepseek-chat`
-5. 部署完成，打开 `https://<worker>.workers.dev` 即可使用
+5. 部署完成，打开 `https://<worker>.workers.dev`。如果暂时不配置服务端模型，也可以先部署页面，再通过设置添加自己的模型提供商。
 
-> 变量名固定为 `URL`（域名）和 `KEY`（令牌）。`wrangler.toml` 里的 `[secrets] required` 会在部署时校验它们是否存在。
+> `URL` 和 `KEY` 仅在使用服务器配置的模型时需要；未配置时页面仍可部署，但服务器模型不可用。不要把令牌写入仓库。
 
 ## 本地开发
 
