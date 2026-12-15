@@ -11,14 +11,21 @@
       <!-- 侧边栏 -->
       <aside id="sidebar">
         <div class="sidebar-head">
-          <button id="new-chat" class="btn-new">
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.5v13M1.5 8h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
-            <span>新建对话</span>
-          </button>
+          <div class="sidebar-brand"><span class="sidebar-logo">M</span><span>Meilin</span></div>
           <button id="collapse-btn" class="btn-icon" aria-label="收起侧边栏">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
         </div>
+        <div class="sidebar-actions">
+          <button id="new-chat" class="btn-new">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.5v13M1.5 8h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
+            <span>新建对话</span>
+          </button>
+        </div>
+        <label class="chat-search">
+          <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="m13 13 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+          <input id="chat-search" type="search" placeholder="搜索聊天" autocomplete="off" />
+        </label>
         <nav id="chat-list" class="chat-list"></nav>
         <div class="sidebar-foot">
           <button id="settings-btn" class="btn-foot">
@@ -43,13 +50,23 @@
             <svg class="theme-moon" width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.8 12.4A7.4 7.4 0 0 1 7.6 3.2a7.5 7.5 0 1 0 9.2 9.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
           </button>
           <div id="key-badge" class="key-badge" title="服务器端 API Key 状态">未连接</div>
+          <button id="quick-new-chat" class="btn-icon quick-new-chat" type="button" aria-label="新建对话" title="新建对话">
+            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 14.8 5 11l8.7-8.7a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L8 14l-4 1Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m12.5 3.5 4 4" stroke="currentColor" stroke-width="1.6"/></svg>
+          </button>
         </header>
 
         <div id="messages" class="messages"></div>
 
         <div class="composer">
           <div class="input-wrap">
+            <button id="attach-btn" class="composer-btn" type="button" aria-label="添加文本附件" title="添加文本附件">
+              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+            </button>
+            <input id="attachment-input" type="file" accept=".txt,.md,.markdown,.js,.ts,.tsx,.jsx,.json,.css,.html,.py,.csv,.xml,.yaml,.yml,.java,.c,.cpp,.h,.rs,.go,.sh" hidden />
             <textarea id="input" rows="1" placeholder="发送消息"></textarea>
+            <button id="mic-btn" class="composer-btn" type="button" aria-label="语音输入" title="语音输入">
+              <svg width="18" height="18" viewBox="0 0 20 20" fill="none" aria-hidden="true"><rect x="7" y="2" width="6" height="10" rx="3" stroke="currentColor" stroke-width="1.6"/><path d="M4.5 9.5a5.5 5.5 0 0 0 11 0M10 15v3M7.5 18h5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            </button>
             <button id="send" class="btn-send" aria-label="发送">
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M2.5 8h10M9 4.5L12.5 8 9 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
             </button>

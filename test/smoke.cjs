@@ -130,6 +130,31 @@ async function waitFor(fn, ms, label) {
   // 9. 侧边栏 backdrop
   checks.push(['移动端遮罩层存在', !!w.document.getElementById('sidebar-backdrop')])
 
+  // 10. ChatGPT 触摸版控件
+  const quickNew = w.document.getElementById('quick-new-chat')
+  checks.push(['触摸版新建聊天按钮存在', !!quickNew])
+  if (quickNew) {
+    const before = w.document.querySelectorAll('.chat-item').length
+    quickNew.click()
+    checks.push(['新建聊天按钮可用', w.document.querySelectorAll('.chat-item').length === before + 1])
+  }
+  const search = w.document.getElementById('chat-search')
+  checks.push(['聊天搜索框存在', !!search])
+  if (search) {
+    search.value = '__没有这条聊天__'
+    search.dispatchEvent(new w.Event('input', { bubbles: true }))
+    checks.push(['聊天搜索可过滤', !w.document.querySelector('.chat-item') && /没有匹配/.test(w.document.getElementById('chat-list').textContent)])
+    search.value = ''
+    search.dispatchEvent(new w.Event('input', { bubbles: true }))
+  }
+  checks.push(['文本附件按钮存在', !!w.document.getElementById('attach-btn')])
+  const mic = w.document.getElementById('mic-btn')
+  checks.push(['语音输入按钮存在', !!mic])
+  if (mic) {
+    mic.click()
+    checks.push(['不支持语音时有提示', /语音输入/.test(w.document.getElementById('toast').textContent)])
+  }
+
   checks.push(['无致命 JS 错误', errors.length === 0])
   let fail = 0
   for (const [name, ok] of checks) { console.log((ok ? '  ✔ ' : '  ✘ ') + name); if (!ok) fail++ }

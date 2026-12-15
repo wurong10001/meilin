@@ -125,11 +125,15 @@
 
   function renderSidebar() {
     var list = $('chat-list')
-    if (!state.chats.length) {
-      list.innerHTML = '<div class="chat-empty">暂无对话</div>'
+    var query = ($('chat-search') && $('chat-search').value || '').trim().toLowerCase()
+    var chats = state.chats.filter(function (c) {
+      return !query || (c.title || '').toLowerCase().indexOf(query) >= 0
+    })
+    if (!chats.length) {
+      list.innerHTML = '<div class="chat-empty">' + (query ? '没有匹配的聊天' : '暂无对话') + '</div>'
       return
     }
-    list.innerHTML = state.chats
+    list.innerHTML = chats
       .map(function (c) {
         return (
           '<div class="chat-item' + (c.id === state.activeId ? ' active' : '') + '" data-id="' + c.id + '">' +
@@ -184,7 +188,7 @@
     var c = activeChat()
     if (!c || !c.messages.length) {
       messagesEl.innerHTML =
-        '<div class="empty"><h1>有什么可以帮你？</h1>' +
+        '<div class="empty"><h1>有什么可以帮到你？</h1>' +
         '<div class="suggs">' +
         '<button class="sugg" data-sugg="用通俗易懂的话解释一下什么是 HTTPS"><div class="s-title">解释 HTTPS</div><div class="s-sub">用通俗易懂的话</div></button>' +
         '<button class="sugg" data-sugg="写一段 Python 冒泡排序，带上注释"><div class="s-title">写代码</div><div class="s-sub">Python 冒泡排序</div></button>' +
@@ -524,6 +528,72 @@
     $('stop').hidden = !b
   }
 
+  /* ---------------- 触摸版：附件与语音输入 ---------------- */
+
+  async function attachTextFile() {
+    var input = $('attachment-input')
+    var file = input.files && input.files[0]
+    if (!file) return
+    if (file.size > 64 * 1024) {
+      toast('文本附件请控制在 64KB 以内')
+      input.value = ''
+      return
+    }
+    try {
+      var text = await file.text()
+      var block = '\n\n【附件：' + file.name + '】\n```text\n' + text + '\n```'
+      inputEl.value = (inputEl.value.trim() ? inputEl.value.trim() : '请阅读并处理这个附件：') + block
+      autoGrow()
+      inputEl.focus()
+      toast('已添加 ' + file.name)
+    } catch (e) {
+      toast('读取附件失败')
+    }
+    input.value = ''
+  }
+
+  var recognition = null
+
+  function toggleVoiceInput() {
+    var SR = window.SpeechRecognition || window.webkitSpeechRecognition
+    if (!SR) {
+      toast('当前浏览器不支持语音输入')
+      return
+    }
+    if (recognition) {
+      recognition.stop()
+      return
+    }
+    var base = inputEl.value.trim()
+    recognition = new SR()
+    recognition.lang = 'zh-CN'
+    recognition.interimResults = true
+    recognition.continuous = false
+    recognition.onresult = function (event) {
+      var text = ''
+      for (var i = 0; i < event.results.length; i++) text += event.results[i][0].transcript
+      inputEl.value = (base ? base + ' ' : '') + text
+      autoGrow()
+    }
+    recognition.onerror = function () {
+      toast('语音识别未完成，请检查麦克风权限')
+    }
+    recognition.onend = function () {
+      recognition = null
+      $('mic-btn').classList.remove('listening')
+      $('mic-btn').setAttribute('aria-label', '语音输入')
+    }
+    try {
+      recognition.start()
+      $('mic-btn').classList.add('listening')
+      $('mic-btn').setAttribute('aria-label', '停止语音输入')
+      toast('请说话，再点一次可停止')
+    } catch (e) {
+      recognition = null
+      toast('无法启动语音输入')
+    }
+  }
+
   /* ---------------- 设置：提供商管理 ---------------- */
 
   function renderProviderList() {
@@ -682,9 +752,14 @@
       }
     })
     $('new-chat').onclick = function () { newChat(true); closeSidebarMobile() }
+    $('quick-new-chat').onclick = function () { newChat(true) }
     $('collapse-btn').onclick = closeSidebarMobile
     $('open-sidebar').onclick = openSidebarMobile
     $('sidebar-backdrop').onclick = closeSidebarMobile
+    $('chat-search').addEventListener('input', renderSidebar)
+    $('attach-btn').onclick = function () { $('attachment-input').click() }
+    $('attachment-input').addEventListener('change', attachTextFile)
+    $('mic-btn').onclick = toggleVoiceInput
     $('theme-toggle').onclick = function () {
       var isDark = state.settings.theme === 'dark' ||
         (state.settings.theme !== 'light' && isSystemDark())
