@@ -79,55 +79,70 @@
       </main>
     </div>
 
-    <!-- 设置弹窗 -->
-    <div id="settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+   <!-- 设置弹窗 -->
+   <div id="settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+     <div class="modal-mask"></div>
+     <div class="modal-body">
+       <header class="modal-head"><h2 id="settings-title">设置</h2><button id="settings-close" class="btn-icon" aria-label="关闭设置">✕</button></header>
+       <div class="modal-form">
+         <!-- 我的模型提供商 -->
+         <section class="sec">
+           <h3>我的模型提供商</h3>
+           <div id="provider-list"></div>
+         </section>
+
+         <!-- 添加提供商 -->
+         <section class="sec">
+           <h3>添加模型提供商</h3>
+           <label>名称<input id="p-name" type="text" placeholder="如：OpenAI / 本地 Ollama" /></label>
+           <label>域名（Base URL）<input id="p-base" type="text" placeholder="https://api.openai.com/v1" /></label>
+           <label>令牌（Token）<input id="p-key" type="password" placeholder="sk-…" autocomplete="off" /></label>
+           <button id="p-fetch" class="btn-line">获取支持的模型列表</button>
+           <div id="p-fetch-status" class="fetch-status"></div>
+           <div id="p-models" class="model-checks"></div>
+           <div class="modal-note">
+             填好域名和令牌后点「获取」，在列表里打勾选择要接入的模型。
+             令牌只存在你本机浏览器，不会上传服务器。
+           </div>
+         </section>
+
+         <!-- 通用 -->
+         <section class="sec general-theme">
+           <h3>通用</h3>
+           <div class="theme-setting">
+             <div class="theme-label">
+               <span>外观</span>
+               <small>选择界面配色</small>
+             </div>
+             <div class="theme-options" role="radiogroup" aria-label="外观主题">
+               <button type="button" class="theme-option" data-theme="system" role="radio">跟随系统</button>
+               <button type="button" class="theme-option" data-theme="light" role="radio">浅色</button>
+               <button type="button" class="theme-option" data-theme="dark" role="radio">深色</button>
+             </div>
+           </div>
+           <label>默认免费模型<input id="s-model" type="text" list="model-options" placeholder="deepseek-chat" /><datalist id="model-options"></datalist></label>
+           <label>随机性（temperature）<input id="s-temp" type="number" min="0" max="2" step="0.1" /></label>
+           <label>系统提示词<textarea id="s-system" rows="3" placeholder="你是一个有用的助手"></textarea></label>
+         </section>
+
+         <div class="modal-actions">
+           <button id="s-clear" class="btn-danger">清空全部对话</button>
+           <button id="s-save" class="btn-primary">保存</button>
+         </div>
+       </div>
+     </div>
+   </div>
+
+    <!-- 确认弹窗（替代原生 confirm）-->
+    <div id="confirm-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title" hidden>
       <div class="modal-mask"></div>
-      <div class="modal-body">
-        <header class="modal-head"><h2 id="settings-title">设置</h2><button id="settings-close" class="btn-icon" aria-label="关闭设置">✕</button></header>
-        <div class="modal-form">
-          <!-- 我的模型提供商 -->
-          <section class="sec">
-            <h3>我的模型提供商</h3>
-            <div id="provider-list"></div>
-          </section>
-
-          <!-- 添加提供商 -->
-          <section class="sec">
-            <h3>添加模型提供商</h3>
-            <label>名称<input id="p-name" type="text" placeholder="如：OpenAI / 本地 Ollama" /></label>
-            <label>域名（Base URL）<input id="p-base" type="text" placeholder="https://api.openai.com/v1" /></label>
-            <label>令牌（Token）<input id="p-key" type="password" placeholder="sk-…" autocomplete="off" /></label>
-            <button id="p-fetch" class="btn-line">获取支持的模型列表</button>
-            <div id="p-fetch-status" class="fetch-status"></div>
-            <div id="p-models" class="model-checks"></div>
-            <div class="modal-note">
-              填好域名和令牌后点「获取」，在列表里打勾选择要接入的模型。
-              令牌只存在你本机浏览器，不会上传服务器。
-            </div>
-          </section>
-
-          <!-- 通用 -->
-          <section class="sec general-theme">
-            <h3>通用</h3>
-            <div class="theme-setting">
-              <div class="theme-label">
-                <span>外观</span>
-                <small>选择界面配色</small>
-              </div>
-              <div class="theme-options" role="radiogroup" aria-label="外观主题">
-                <button type="button" class="theme-option" data-theme="system" role="radio">跟随系统</button>
-                <button type="button" class="theme-option" data-theme="light" role="radio">浅色</button>
-                <button type="button" class="theme-option" data-theme="dark" role="radio">深色</button>
-              </div>
-            </div>
-            <label>默认免费模型<input id="s-model" type="text" list="model-options" placeholder="deepseek-chat" /><datalist id="model-options"></datalist></label>
-            <label>随机性（temperature）<input id="s-temp" type="number" min="0" max="2" step="0.1" /></label>
-            <label>系统提示词<textarea id="s-system" rows="3" placeholder="你是一个有用的助手"></textarea></label>
-          </section>
-
-          <div class="modal-actions">
-            <button id="s-clear" class="btn-danger">清空全部对话</button>
-            <button id="s-save" class="btn-primary">保存</button>
+      <div class="modal-body" style="max-width: 420px;">
+        <header class="modal-head"><h2 id="confirm-title">确认</h2><button id="confirm-close" class="btn-icon" aria-label="关闭">✕</button></header>
+        <div class="modal-form" style="padding: 20px 18px;">
+          <p id="confirm-message" style="margin: 0 0 20px; color: var(--fg); font-size: 15px; line-height: 1.6;"></p>
+          <div class="modal-actions" style="justify-content: flex-end;">
+            <button id="confirm-cancel" class="btn-primary" style="background: var(--bg-soft); color: var(--fg); border-color: var(--border);">取消</button>
+            <button id="confirm-ok" class="btn-primary">确定</button>
           </div>
         </div>
       </div>

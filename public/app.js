@@ -156,7 +156,9 @@
     list.querySelectorAll('[data-del]').forEach(function (b) {
       b.onclick = function (e) {
         e.stopPropagation()
-        if (confirm('删除这个对话？')) deleteChat(b.getAttribute('data-del'))
+        ;(async () => {
+          if (await confirmDialog('删除这个对话？')) deleteChat(b.getAttribute('data-del'))
+        })()
       }
     })
   }
@@ -166,6 +168,37 @@
       $('sidebar').classList.remove('open')
       $('sidebar-backdrop').setAttribute('aria-hidden', 'true')
     }
+  }
+
+  /* 自定义确认弹窗（替代原生 confirm，风格与页面一致） */
+  function confirmDialog(message) {
+    return new Promise((resolve) => {
+      const modal = $('confirm-modal')
+      const msgEl = $('confirm-message')
+      const okBtn = $('confirm-ok')
+      const cancelBtn = $('confirm-cancel')
+      const closeBtn = $('confirm-close')
+      const mask = modal.querySelector('.modal-mask')
+
+      msgEl.textContent = message
+      modal.hidden = false
+
+      function cleanup() {
+        modal.hidden = true
+        okBtn.removeEventListener('click', onOk)
+        cancelBtn.removeEventListener('click', onCancel)
+        closeBtn.removeEventListener('click', onCancel)
+        mask.removeEventListener('click', onCancel)
+      }
+
+      function onOk() { cleanup(); resolve(true) }
+      function onCancel() { cleanup(); resolve(false) }
+
+      okBtn.addEventListener('click', onOk)
+      cancelBtn.addEventListener('click', onCancel)
+      closeBtn.addEventListener('click', onCancel)
+      mask.addEventListener('click', onCancel)
+    })
   }
 
   function openSidebarMobile() {
@@ -619,15 +652,18 @@
         var id = b.getAttribute('data-pdel')
         var p = state.providers.filter(function (x) { return x.id === id })[0]
         if (!p) return
-        if (!confirm('删除提供商「' + (p.name || '未命名') + '」及其接入的模型？')) return
-        state.providers = state.providers.filter(function (x) { return x.id !== id })
-        if (state.active && state.active.type === 'provider' && state.active.pid === id) {
-          state.active = { type: 'server', model: state.settings.serverModel || '' }
-        }
-        saveAll()
-        renderProviderList()
-        renderModelSelect()
-        toast('已删除')
+        ;(async () => {
+          if (!(await confirmDialog('删除提供商「' + (p.name || '未命名') + '」及其接入的模型？'))) return
+          state.providers = state.providers.filter(function (x) { return x.id !== id })
+          if (state.active && state.active.type === 'provider' && state.active.pid === id) {
+            state.active = { type: 'server', model: state.settings.serverModel || '' }
+          }
+          saveAll()
+          renderProviderList()
+          renderModelSelect()
+          toast('已删除')
+        })()
+        return
       }
     })
   }
@@ -770,11 +806,14 @@
     $('settings-close').onclick = function () { $('settings-modal').hidden = true }
     $('s-save').onclick = saveSettingsForm
     $('s-clear').onclick = function () {
-      if (!confirm('清空全部对话？此操作不可恢复。')) return
-      state.chats = []
-      state.activeId = null
-      newChat(true)
-      $('settings-modal').hidden = true
+      ;(async () => {
+        if (await confirmDialog('清空全部对话？此操作不可恢复。')) {
+          state.chats = []
+          state.activeId = null
+          newChat(true)
+          $('settings-modal').hidden = true
+        }
+      })()
     }
     $('p-fetch').onclick = fetchProviderModels
 
