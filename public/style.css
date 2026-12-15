@@ -236,7 +236,7 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .msg.assistant .avatar { background: #19c37d; color: #fff; }
 .msg .body { flex: 1; min-width: 0; }
 .msg .role { font-size: 12px; color: var(--muted); margin-bottom: 3px; }
-.msg .content { font-size: 15px; word-break: break-word; }
+.msg .content { font-size: 15px; word-break: break-word; contain: layout style; overflow-wrap: break-word; hyphens: auto; }
 .msg .content p { margin: 6px 0; }
 .msg .content ul, .msg .content ol { margin: 6px 0; padding-left: 22px; }
 .msg .content h1, .msg .content h2, .msg .content h3 { margin: 12px 0 6px; line-height: 1.3; }
@@ -521,7 +521,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .msg.assistant .avatar { background: var(--assistant-avatar); color: var(--bg); }
 .msg .avatar { width: 34px; height: 34px; border-radius: 10px; font-size: 12px; }
 .msg .role { margin-bottom: 5px; font-weight: 650; }
-.msg .content { font-size: 16px; line-height: 1.72; }
+.msg .content { font-size: 16px; line-height: 1.72; contain: layout style; overflow-wrap: break-word; hyphens: auto; }
 .msg.user .body {
   background: var(--user-bubble);
   border: 1px solid color-mix(in srgb, var(--accent) 10%, var(--border));
@@ -1220,4 +1220,47 @@ button:disabled { cursor: not-allowed; }
 .thinking-content code {
   font-family: inherit;
   font-size: 0.9em;
+}
+
+/* ---------- 流式渲染防抖动 ---------- */
+.msg .content {
+  overflow-wrap: break-word;
+  word-wrap: break-word;
+  /* 防止流式渲染时内容增加导致布局抖动 */
+  contain: content;
+}
+
+.msg .content pre,
+.msg .content code {
+  /* 代码块保持固定字体大小，避免缩放导致抖动 */
+  font-variant-numeric: tabular-nums;
+}
+
+/* 思考链内容区域固定最大高度，避免展开/折叠时页面跳动 */
+.thinking-content {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* 流式输出时，给内容区预留最小高度，避免从0开始撑开 */
+.msg.streaming .content {
+  min-height: 3em;
+}
+
+/* 代码块在流式渲染时保持稳定 */
+pre.code {
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-wrap: normal;
+}
+
+/* KaTeX 数学公式容器优化 */
+.katex {
+  display: inline-block;
+  margin: 4px 0;
+}
+
+.katex-display {
+  margin: 12px 0;
+  overflow-x: auto;
 }

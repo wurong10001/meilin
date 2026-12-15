@@ -223,7 +223,7 @@
    * 隐藏模式只显示前 3 行，点击展开按钮可完整查看
    */
   /** 渲染思考链：检测 <thinking>...</thinking> 标签
-   * 隐藏模式显示最后 3 行，点击展开按钮可完整查看
+   * 隐藏模式显示最后 4 行，点击展开按钮可完整查看
    * 思考内容为空时不渲染
    */
   function renderThinking(html) {
@@ -233,9 +233,9 @@
       var trimmed = thinkingContent.trim()
       if (!trimmed) return '' // 思考内容为空时完全不显示
       var lines = trimmed.split('\n')
-      var last3Lines = lines.slice(-3)
-      var hasMore = lines.length > 3
-      var previewHtml = MD.render(last3Lines.join('\n'))
+      var last4Lines = lines.slice(-4)
+      var hasMore = lines.length > 4
+      var previewHtml = MD.render(last4Lines.join('\n'))
       var fullHtml = MD.render(trimmed)
       var fullHtmlEscaped = fullHtml.replace(/"/g, '&quot;')
       return (
@@ -258,7 +258,7 @@
     var isExpanded = contentDiv.classList.contains('expanded')
     var fullHtml = btn.getAttribute('data-full-html')
     if (isExpanded) {
-      // 折叠：显示最后 3 行预览
+      // 折叠：显示最后 4 行预览
       var previewHtml = btn.getAttribute('data-preview-html')
       if (previewHtml) {
         contentDiv.innerHTML = previewHtml.replace(/&quot;/g, '"')
@@ -678,6 +678,18 @@
         var content = node.querySelector('.content')
         var contentHtml = renderThinking(MD.render(msg.content))
         content.innerHTML = contentHtml
+        // 渲染 KaTeX 数学公式
+        if (window.renderMathInElement) {
+          window.renderMathInElement(content, {
+            delimiters: [
+              { left: '$$', right: '$$', display: true },
+              { left: '\\[', right: '\\]', display: true },
+              { left: '\\(', right: '\\)', display: false },
+              { left: '$', right: '$', display: false }
+            ],
+            throwOnError: false
+          })
+        }
         scrollToBottom()
       },
       state.ctrl.signal
