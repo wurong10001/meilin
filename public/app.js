@@ -38,6 +38,7 @@
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
     streaming: false,
     ctrl: null,
+    sendQueue: [],   // 等待发送的消息队列
     serverConfig: { model: '', hasKey: false }
   }
 
@@ -481,7 +482,15 @@
 
   function send() {
     var text = inputEl.value.trim()
-    if (!text || state.streaming) return
+    if (!text) return
+    if (state.streaming) {
+      // 当前正在流式，排队等待下一轮自动发送
+      state.sendQueue.push(text)
+      inputEl.value = ''
+      autoGrow()
+      toast('消息已排队，当前回复结束后自动发送')
+      return
+    }
     var c = activeChat()
     if (!c) c = newChat(true)
     c.messages.push({ role: 'user', content: text })
@@ -536,6 +545,13 @@
         setBusy(false)
         saveAll()
         renderMessages()
+        // 自动发送排队中的下一条消息
+        if (state.sendQueue.length > 0) {
+          var nextText = state.sendQueue.shift()
+          inputEl.value = nextText
+          autoGrow()
+          send()
+        }
       })
   }
 
@@ -557,8 +573,17 @@
   }
 
   function setBusy(b) {
-    $('send').hidden = b
-    $('stop').hidden = !b
+    var btn = $('btn-action')
+    var icon = $('btn-action-icon')
+    if (b) {
+      // 停止状态：显示停止图标
+      btn.classList.add('stop')
+      icon.innerHTML = '<rect width="12" height="12" rx="2" fill="currentColor"/>'
+    } else {
+      // 发送状态：显示发送图标
+      btn.classList.remove('stop')
+      icon.innerHTML = '<path d="M2.5 8h10M9 4.5L12.5 8 9 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>'
+    }
   }
 
   /* ---------------- 触摸版：附件与语音输入 ---------------- */
@@ -817,8 +842,13 @@
     }
     $('p-fetch').onclick = fetchProviderModels
 
-    $('send').onclick = send
-    $('stop').onclick = function () { if (state.ctrl) state.ctrl.abort() }
+    $('btn-action').onclick = function () {
+      if (state.streaming) {
+        if (state.ctrl) state.ctrl.abort()
+      } else {
+        send()
+      }
+    }
     inputEl.addEventListener('input', autoGrow)
     inputEl.addEventListener('keydown', function (e) {
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
