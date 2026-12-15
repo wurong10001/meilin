@@ -63,10 +63,10 @@
     </div>
 
     <!-- 设置弹窗 -->
-    <div id="settings-modal" class="modal" hidden>
+    <div id="settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
       <div class="modal-mask"></div>
       <div class="modal-body">
-        <header class="modal-head"><h2>设置</h2><button id="settings-close" class="btn-icon">✕</button></header>
+        <header class="modal-head"><h2 id="settings-title">设置</h2><button id="settings-close" class="btn-icon" aria-label="关闭设置">✕</button></header>
         <div class="modal-form">
           <!-- 我的模型提供商 -->
           <section class="sec">
