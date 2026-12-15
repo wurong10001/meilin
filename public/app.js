@@ -32,7 +32,8 @@
       serverModel: '',      // 免费模型
       temperature: 0.7,
       system: '',
-      theme: 'system'
+      theme: 'system',
+      thinkingEffort: 'medium'  // 思考强度：off/low/medium/high
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -333,8 +334,9 @@
       if (!p.models || !p.models.length) return
       html += '<optgroup label="' + esc(p.name || '提供商') + '">'
       p.models.forEach(function (m) {
-        var v = p.id + ':' + m
-        html += '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(m) + '</option>'
+        var mid = typeof m === 'string' ? m : m.id
+        var v = p.id + ':' + mid
+        html += '<option value="' + esc(v) + '"' + (cur === v ? ' selected' : '') + '>' + esc(mid) + '</option>'
       })
       html += '</optgroup>'
     })
@@ -353,6 +355,56 @@
   function modelValue(a) {
     if (!a) return ''
     return a.type === 'server' ? 'server:' + (a.model || '') : (a.pid || '') + ':' + (a.model || '')
+  }
+
+  /** 获取当前选中模型支持的 thinking_effort 等级列表 */
+  function getModelThinkingEffort(active) {
+    if (!active) return ['off', 'low', 'medium', 'high']
+    if (active.type === 'server') {
+      // 服务端模型：默认全部支持
+      return ['off', 'low', 'medium', 'high']
+    }
+    var p = state.providers.filter(function (x) { return x.id === active.pid })[0]
+    if (!p || !p.models) return ['off', 'low', 'medium', 'high']
+    var m = p.models.filter(function (x) { return (typeof x === 'string' ? x : x.id) === active.model })[0]
+    if (!m) return ['off', 'low', 'medium', 'high']
+    var eff = typeof m === 'string' ? ['off', 'low', 'medium', 'high'] : (m.thinking_effort || ['off', 'low', 'medium', 'high'])
+    return eff
+  }
+
+  /** 根据 thinking_effort 等级更新滑动条显示 */
+  function updateThinkingEffortUI(effortList) {
+    var slider = $('s-thinking')
+    var label = $('s-thinking-label')
+    if (!slider || !label) return
+
+    var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
+    var currentVal = parseInt(slider.value, 10)
+
+    // 如果当前值不在新列表中，重置到列表中第一个
+    if (effortList.indexOf(Object.keys(labels)[currentVal]) < 0) {
+      slider.value = 0
+      currentVal = 0
+    }
+
+    // 重新映射滑动条索引到实际等级
+    var currentEffort = effortList[currentVal] || effortList[0]
+    slider.max = effortList.length - 1
+    label.textContent = labels[currentEffort] || currentEffort
+
+    // 保存当前选择
+    state.settings.thinkingEffort = currentEffort
+    saveAll()
+  }
+
+  /** 获取当前滑动条对应的 thinking_effort 值 */
+  function getCurrentThinkingEffort() {
+    var slider = $('s-thinking')
+    if (!slider) return state.settings.thinkingEffort || 'medium'
+    var active = state.active
+    var effortList = getModelThinkingEffort(active)
+    var idx = parseInt(slider.value, 10)
+    return effortList[idx] || effortList[0] || 'medium'
   }
 
   async function refreshFreeModels() {
@@ -404,6 +456,7 @@
   function requestChat(messages, onDelta, signal) {
     var a = state.active
     var temperature = typeof state.settings.temperature === 'number' ? state.settings.temperature : 0.7
+    var thinkingEffort = getCurrentThinkingEffort()
 
     if (a && a.type === 'provider') {
       var p = state.providers.filter(function (x) { return x.id === a.pid })[0]
@@ -420,6 +473,7 @@
           model: a.model,
           messages: messages,
           temperature: temperature,
+          thinking_effort: thinkingEffort,
           stream: true
         })
       }, onDelta, signal)
@@ -431,7 +485,8 @@
       body: JSON.stringify({
         model: a && a.model ? a.model : undefined,
         messages: messages,
-        temperature: temperature
+        temperature: temperature,
+        thinking_effort: thinkingEffort
       })
     }, onDelta, signal)
   }
@@ -717,9 +772,16 @@
         throw new Error('HTTP ' + res.status + (t ? '：' + t.slice(0, 120) : ''))
       }
       var data = await res.json()
-      var list = (data.data || data.models || [])
-        .map(function (m) { return typeof m === 'string' ? m : m.id })
-        .filter(Boolean)
+      var rawList = data.data || data.models || []
+      var list = rawList.map(function (m) {
+        if (typeof m === 'string') return { id: m, thinking_effort: ['off', 'low', 'medium', 'high'] }
+        var eff = m.thinking_effort || m.capabilities && m.capabilities.thinking_effort || m.metadata && m.metadata.thinking_effort
+        if (!eff) {
+          eff = ['off', 'low', 'medium', 'high']
+        }
+        if (typeof eff === 'string') eff = [eff]
+        return { id: m.id, thinking_effort: eff }
+      })
       if (!list.length) throw new Error('该接口没有返回模型列表')
 
       // 编辑中的草稿：存在 pending，保存时提交
@@ -739,11 +801,12 @@
     var box = $('p-models')
     box.innerHTML = list
       .map(function (m) {
-        var on = checked.indexOf(m) >= 0 ? ' checked' : ''
+        var mid = typeof m === 'string' ? m : m.id
+        var on = checked.indexOf(mid) >= 0 ? ' checked' : ''
         return (
           '<label class="model-check">' +
-          '<input type="checkbox" value="' + esc(m) + '"' + on + ' data-mcheck />' +
-          '<span>' + esc(m) + '</span>' +
+          '<input type="checkbox" value="' + esc(mid) + '"' + on + ' data-mcheck />' +
+          '<span>' + esc(mid) + '</span>' +
           '</label>'
         )
       })
@@ -757,6 +820,13 @@
     var t = parseFloat($('s-temp').value)
     s.temperature = isNaN(t) ? 0.7 : Math.max(0, Math.min(2, t))
     s.system = $('s-system').value
+    // 保存思考强度
+    var thinkingSlider = $('s-thinking')
+    if (thinkingSlider) {
+      var effortList = getModelThinkingEffort(state.active)
+      var idx = parseInt(thinkingSlider.value, 10)
+      s.thinkingEffort = effortList[idx] || effortList[0] || 'medium'
+    }
 
     // pending 提供商：收集勾选
     if (state._pending) {
@@ -768,13 +838,17 @@
         toast('至少勾选一个模型再保存')
         return
       }
-      state._pending.models = checked
+      // 只保存被勾选的模型及其 thinking_effort 配置
+      var checkedModels = state._pending.fetched.filter(function (m) {
+        return checked.indexOf(m.id) >= 0
+      })
+      state._pending.models = checkedModels
       state.providers.push(Object.assign({ id: uid() }, state._pending))
       state._pending = null
       // 自动切到新提供商的第一个模型
       var np = state.providers[state.providers.length - 1]
-      state.active = { type: 'provider', pid: np.id, model: checked[0] }
-      toast('已添加提供商，已切换到 ' + checked[0])
+      state.active = { type: 'provider', pid: np.id, model: np.models[0].id }
+      toast('已添加提供商，已切换到 ' + np.models[0].id)
       // 清空表单
       $('p-name').value = ''
       $('p-base').value = ''
@@ -800,6 +874,19 @@
     $('p-models').innerHTML = ''
     $('p-fetch-status').textContent = ''
     renderProviderList()
+    // 初始化思考强度滑动条
+    var effortList = getModelThinkingEffort(state.active)
+    var slider = $('s-thinking')
+    var label = $('s-thinking-label')
+    if (slider && label) {
+      var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
+      var currentVal = s.thinkingEffort || effortList[0] || 'medium'
+      var idx = effortList.indexOf(currentVal)
+      if (idx < 0) idx = 0
+      slider.value = idx
+      slider.max = effortList.length - 1
+      label.textContent = labels[currentVal] || currentVal
+    }
     $('settings-modal').hidden = false
   }
 
@@ -842,6 +929,20 @@
     }
     $('p-fetch').onclick = fetchProviderModels
 
+    // 思考强度滑动条变化事件
+    var thinkingSlider = $('s-thinking')
+    if (thinkingSlider) {
+      thinkingSlider.addEventListener('input', function () {
+        var effortList = getModelThinkingEffort(state.active)
+        var idx = parseInt(this.value, 10)
+        var effort = effortList[idx] || effortList[0] || 'medium'
+        state.settings.thinkingEffort = effort
+        saveAll()
+        var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
+        $('s-thinking-label').textContent = labels[effort] || effort
+      })
+    }
+
     $('btn-action').onclick = function () {
       if (state.streaming) {
         if (state.ctrl) state.ctrl.abort()
@@ -866,6 +967,9 @@
         state.active = { type: 'provider', pid: v.slice(0, i), model: v.slice(i + 1) }
       }
       saveAll()
+      // 根据新模型更新思考强度滑动条
+      var effortList = getModelThinkingEffort(state.active)
+      updateThinkingEffortUI(effortList)
     }
 
     document.querySelector('.modal-mask').onclick = function () {
