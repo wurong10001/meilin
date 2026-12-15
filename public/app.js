@@ -64,6 +64,15 @@
     LS.set('activeModel', state.active)
   }
 
+  /** 系统是否深色（matchMedia 不可用时退回深色） */
+  function isSystemDark() {
+    try {
+      return !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    } catch (e) {
+      return true
+    }
+  }
+
   function applyTheme(theme) {
     theme = theme || state.settings.theme || 'system'
     state.settings.theme = theme
@@ -77,7 +86,7 @@
       b.classList.toggle('on', on)
       b.setAttribute('aria-checked', on ? 'true' : 'false')
     })
-    var dark = theme === 'dark' || (theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+    var dark = theme === 'dark' || (theme !== 'light' && isSystemDark())
     var toggle = $('theme-toggle')
     if (toggle) {
       toggle.classList.toggle('is-dark', dark)
@@ -678,7 +687,7 @@
     $('sidebar-backdrop').onclick = closeSidebarMobile
     $('theme-toggle').onclick = function () {
       var isDark = state.settings.theme === 'dark' ||
-        (state.settings.theme === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches)
+        (state.settings.theme !== 'light' && isSystemDark())
       applyTheme(isDark ? 'light' : 'dark')
       saveAll()
     }

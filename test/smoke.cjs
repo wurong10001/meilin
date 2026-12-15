@@ -114,6 +114,22 @@ async function waitFor(fn, ms, label) {
   await sleep(500)
   checks.push(['直连提供商域名（不经服务器）', hitUrl === 'https://api.openai.com/v1/chat/completions'])
 
+  // 8. 主题切换（云端新增）
+  const doc = w.document.documentElement
+  const tBtn = w.document.getElementById('theme-toggle')
+  checks.push(['主题按钮存在', !!tBtn])
+  if (tBtn) {
+    tBtn.click()
+    const t1 = doc.getAttribute('data-theme')
+    checks.push(['点切换有主题响应', t1 === 'light' || t1 === 'dark'])
+    tBtn.click()
+    const t2 = doc.getAttribute('data-theme')
+    checks.push(['再点切回', t2 !== t1])
+  } else checks.push(['主题按钮存在', false])
+
+  // 9. 侧边栏 backdrop
+  checks.push(['移动端遮罩层存在', !!w.document.getElementById('sidebar-backdrop')])
+
   checks.push(['无致命 JS 错误', errors.length === 0])
   let fail = 0
   for (const [name, ok] of checks) { console.log((ok ? '  ✔ ' : '  ✘ ') + name); if (!ok) fail++ }
