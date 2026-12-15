@@ -223,46 +223,59 @@
    * 隐藏模式只显示前 3 行，点击展开按钮可完整查看
    */
   /** 渲染思考链：检测 <thinking>...</thinking> 标签
-   * 隐藏模式显示最后 4 行，点击展开按钮可完整查看
-   * 思考内容为空时不渲染
+   * isThinking: true 表示正在思考中，显示最后4行；false 表示思考已结束，隐藏时只显示标签容器
    */
-  function renderThinking(html) {
+  function renderThinking(html, isThinking) {
     var thinkingRegex = /<thinking>([\s\S]*?)<\/thinking>/g
     if (!thinkingRegex.test(html)) return html
     return html.replace(thinkingRegex, function (match, thinkingContent) {
       var trimmed = thinkingContent.trim()
       if (!trimmed) return '' // 思考内容为空时完全不显示
       var lines = trimmed.split('\n')
-      var last4Lines = lines.slice(-4)
-      var hasMore = lines.length > 4
-      var previewHtml = MD.render(last4Lines.join('\n'))
       var fullHtml = MD.render(trimmed)
       var fullHtmlEscaped = fullHtml.replace(/"/g, '&quot;')
-      return (
-        '<div class="thinking-block">' +
-        '<div class="thinking-header"><span class="thinking-label">思考过程</span>' +
-        '<button class="thinking-toggle-btn" data-full-html="' + fullHtmlEscaped + '" data-preview-html="' + previewHtml.replace(/"/g, '&quot;') + '" onclick="toggleThinking(this)">展开思考 (' + lines.length + ' 行)</button>' +
-        '</div>' +
-        '<div class="thinking-content" data-expanded="false">' + previewHtml + '</div>' +
-        '</div>'
-      )
+      var label = isThinking ? '思考中' : '思考过程'
+
+      if (isThinking) {
+        // 思考中：显示最后4行，第一行只显示下半部分
+        var last4Lines = lines.slice(-4)
+        // 如果有多行，第一行只显示下半部分（取字符后半段）
+        if (lines.length > 0) {
+          var firstLine = last4Lines[0]
+          if (firstLine.length > 0) {
+            var halfLen = Math.ceil(firstLine.length / 2)
+            last4Lines[0] = firstLine.slice(halfLen)
+          }
+        }
+        var previewHtml = MD.render(last4Lines.join('\n'))
+        return (
+          '<div class="thinking-block thinking-status">' +
+          '<div class="thinking-header"><span class="thinking-label">' + label + '</span></div>' +
+          '<div class="thinking-content" data-expanded="true">' + previewHtml + '</div>' +
+          '</div>'
+        )
+      } else {
+        // 思考完成：隐藏时只显示标签容器，点击切换展开/折叠
+        var fullHtmlEscaped = fullHtml.replace(/"/g, '&quot;')
+        return (
+          '<div class="thinking-block thinking-complete">' +
+          '<div class="thinking-header"><span class="thinking-label">' + label + '</span></div>' +
+          '<div class="thinking-content" data-expanded="false" data-full-html="' + fullHtmlEscaped + '" onclick="toggleThinking(this)"></div>' +
+          '</div>'
+        )
+      }
     })
   }
 
   /** 切换思考链展开/折叠 */
   window.toggleThinking = function (btn) {
-    var block = btn.closest('.thinking-block')
-    if (!block) return
-    var contentDiv = block.querySelector('.thinking-content')
+    var contentDiv = btn.closest('.thinking-content')
     if (!contentDiv) return
     var isExpanded = contentDiv.classList.contains('expanded')
     var fullHtml = btn.getAttribute('data-full-html')
     if (isExpanded) {
-      // 折叠：显示最后 4 行预览
-      var previewHtml = btn.getAttribute('data-preview-html')
-      if (previewHtml) {
-        contentDiv.innerHTML = previewHtml.replace(/&quot;/g, '"')
-      }
+      // 折叠：清空内容区域，只保留标签
+      contentDiv.innerHTML = ''
       contentDiv.classList.remove('expanded')
       btn.textContent = '展开思考'
     } else {
@@ -676,7 +689,9 @@
         }
         msg.content += delta
         var content = node.querySelector('.content')
-        var contentHtml = renderThinking(MD.render(msg.content))
+        // 检查思考状态：是否有 <thinking> 且尚未闭合
+        var isThinking = msg.content.includes('<thinking>') && !msg.content.includes('</thinking>')
+        var contentHtml = renderThinking(MD.render(msg.content), isThinking)
         content.innerHTML = contentHtml
         // 渲染 KaTeX 数学公式
         if (window.renderMathInElement) {

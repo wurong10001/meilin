@@ -1264,3 +1264,58 @@ pre.code {
   margin: 12px 0;
   overflow-x: auto;
 }
+
+/* ---------- 思考链样式 ---------- */
+.thinking-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+  margin: 8px 0;
+  overflow: hidden;
+}
+
+.thinking-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.thinking-label {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.thinking-content {
+  padding: 10px 12px;
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--fg);
+  font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+/* 思考中状态：显示最后4行 */
+.thinking-status .thinking-content {
+  max-height: 200px;
+}
+
+/* 思考完成后：隐藏时只显示标签容器 */
+.thinking-complete .thinking-content {
+  min-height: 1.4em;
+  height: 1.4em;
+}
+
+.thinking-block {
+  cursor: pointer;
+}
+
+.thinking-block .thinking-header:hover {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+}
