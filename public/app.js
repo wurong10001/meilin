@@ -219,6 +219,62 @@
     try { return window.MD.render(text) } catch (e) { return '<pre>' + esc(text) + '</pre>' }
   }
 
+  /** 渲染思考链：检测 <thinking>...</thinking> 标签
+   * 隐藏模式只显示前 3 行，点击展开按钮可完整查看
+   */
+  /** 渲染思考链：检测 <thinking>...</thinking> 标签
+   * 隐藏模式显示最后 3 行，点击展开按钮可完整查看
+   * 思考内容为空时不渲染
+   */
+  function renderThinking(html) {
+    var thinkingRegex = /<thinking>([\s\S]*?)<\/thinking>/g
+    if (!thinkingRegex.test(html)) return html
+    return html.replace(thinkingRegex, function (match, thinkingContent) {
+      var trimmed = thinkingContent.trim()
+      if (!trimmed) return '' // 思考内容为空时完全不显示
+      var lines = trimmed.split('\n')
+      var last3Lines = lines.slice(-3)
+      var hasMore = lines.length > 3
+      var previewHtml = MD.render(last3Lines.join('\n'))
+      var fullHtml = MD.render(trimmed)
+      var fullHtmlEscaped = fullHtml.replace(/"/g, '&quot;')
+      return (
+        '<div class="thinking-block">' +
+        '<div class="thinking-header"><span class="thinking-label">思考过程</span>' +
+        '<button class="thinking-toggle-btn" data-full-html="' + fullHtmlEscaped + '" data-preview-html="' + previewHtml.replace(/"/g, '&quot;') + '" onclick="toggleThinking(this)">展开思考 (' + lines.length + ' 行)</button>' +
+        '</div>' +
+        '<div class="thinking-content" data-expanded="false">' + previewHtml + '</div>' +
+        '</div>'
+      )
+    })
+  }
+
+  /** 切换思考链展开/折叠 */
+  window.toggleThinking = function (btn) {
+    var block = btn.closest('.thinking-block')
+    if (!block) return
+    var contentDiv = block.querySelector('.thinking-content')
+    if (!contentDiv) return
+    var isExpanded = contentDiv.classList.contains('expanded')
+    var fullHtml = btn.getAttribute('data-full-html')
+    if (isExpanded) {
+      // 折叠：显示最后 3 行预览
+      var previewHtml = btn.getAttribute('data-preview-html')
+      if (previewHtml) {
+        contentDiv.innerHTML = previewHtml.replace(/&quot;/g, '"')
+      }
+      contentDiv.classList.remove('expanded')
+      btn.textContent = '展开思考'
+    } else {
+      // 展开：显示完整内容
+      if (fullHtml) {
+        contentDiv.innerHTML = fullHtml.replace(/&quot;/g, '"')
+      }
+      contentDiv.classList.add('expanded')
+      btn.textContent = '折叠'
+    }
+  }
+
   function renderMessages() {
     var c = activeChat()
     if (!c || !c.messages.length) {
@@ -241,11 +297,17 @@
     }
     var html = '<div class="messages-inner">'
     c.messages.forEach(function (m, i) {
+      var isAssistant = m.role === 'assistant'
+      var contentHtml = m.role === 'user' ? esc(m.content) : md(m.content)
+      // 处理思考链：<thinking>...</thinking> 标签
+      if (isAssistant) {
+        contentHtml = renderThinking(contentHtml)
+      }
       html +=
         '<div class="msg ' + m.role + '">' +
         '<div class="avatar">' + (m.role === 'user' ? '我' : 'AI') + '</div>' +
         '<div class="body"><div class="role">' + (m.role === 'user' ? '我' : 'Meilin') + '</div>' +
-        '<div class="content">' + (m.role === 'user' ? esc(m.content) : md(m.content)) + '</div>'
+        '<div class="content">' + contentHtml + '</div>'
       if (m.role === 'assistant' && !state.streaming && i === c.messages.length - 1) {
         html += '<div class="msg-actions"><button data-regen="1">重新生成</button><button data-copymsg="' + i + '">复制</button></div>'
       }
@@ -298,6 +360,41 @@
     ta.select()
     try { document.execCommand('copy') } catch (e) {}
     document.body.removeChild(ta)
+  }
+
+  /** 把 Markdown 文本转成纯文本，去掉 # ** []() 等标记，只保留可读内容 */
+  function markdownToPlainText(md) {
+    if (!md) return ''
+    var text = String(md)
+    // 代码块围栏：保留内容，只移除 ``` 标记
+    text = text.replace(/```[\s\S]*?```/g, function (block) {
+      return block.replace(/^```\w*\n/, '').replace(/\n```$/, '\n')
+    })
+    // 行内代码标记
+    text = text.replace(/`([^`]*)`/g, '$1')
+    // 链接 [text](url) -> text
+    text = text.replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // 图片 ![alt](url) -> alt 或空
+    text = text.replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    // 标题前缀 #, ##, etc.
+    text = text.replace(/^#{1,6}\s+/gm, '')
+    // 引用前缀 >
+    text = text.replace(/^>\s*/gm, '')
+    // 无序列表 - * +
+    text = text.replace(/^[\s]*[-*+]\s+/gm, '')
+    // 有序列表 1. 2.
+    text = text.replace(/^[\s]*\d+\.\s+/gm, '')
+    // 粗体 **text**
+    text = text.replace(/\*\*(.*?)\*\*/g, '$1')
+    // 斜体 *text* （不匹配已处理的粗体）
+    text = text.replace(/\*(.*?)\*/g, '$1')
+    // 删除线 ~~text~~
+    text = text.replace(/~~(.*?)~~/g, '$1')
+    // 分隔线 ---
+    text = text.replace(/^[-*_]{3,}\s*$/gm, '')
+    // 合并多余空行
+    text = text.replace(/\n{3,}/g, '\n\n')
+    return text.trim()
   }
 
   function scrollToBottom() {
@@ -579,7 +676,8 @@
         }
         msg.content += delta
         var content = node.querySelector('.content')
-        content.textContent = msg.content
+        var contentHtml = renderThinking(MD.render(msg.content))
+        content.innerHTML = contentHtml
         scrollToBottom()
       },
       state.ctrl.signal

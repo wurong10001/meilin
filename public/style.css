@@ -1154,3 +1154,70 @@ button:disabled { cursor: not-allowed; }
   0%, 100% { opacity: 0.65; }
   50% { opacity: 1; }
 }
+
+/* ---------- 思考链样式 ---------- */
+.thinking-block {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+  margin: 8px 0;
+  overflow: hidden;
+}
+
+.thinking-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: color-mix(in srgb, var(--fg) 5%, transparent);
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.thinking-label {
+  color: var(--muted);
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.thinking-toggle-btn {
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+
+.thinking-toggle-btn:hover {
+  background: var(--accent-soft);
+}
+
+.thinking-content {
+  padding: 10px 12px;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--muted);
+  font-family: var(--mono-font, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.thinking-content.expanded {
+  max-height: none;
+}
+
+.thinking-content pre {
+  margin: 0;
+  padding: 8px;
+  background: var(--bg);
+  border-radius: 6px;
+  overflow-x: auto;
+}
+
+.thinking-content code {
+  font-family: inherit;
+  font-size: 0.9em;
+}
