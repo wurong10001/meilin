@@ -330,6 +330,18 @@
     messagesEl.innerHTML = html
     bindMessageActions()
     scrollToBottom()
+    // 渲染 KaTeX 数学公式
+    if (window.renderMathInElement) {
+      window.renderMathInElement(messagesEl, {
+        delimiters: [
+          { left: '$$', right: '$$', display: true },
+          { left: '\\[', right: '\\]', display: true },
+          { left: '\\(', right: '\\)', display: false },
+          { left: '$', right: '$', display: false }
+        ],
+        throwOnError: false
+      })
+    }
   }
 
   function bindMessageActions() {
@@ -725,6 +737,21 @@
         setBusy(false)
         saveAll()
         renderMessages()
+        // 流式结束后再次渲染 KaTeX，确保所有公式都被正确处理
+        if (window.renderMathInElement) {
+          var content = node.querySelector('.content')
+          if (content) {
+            window.renderMathInElement(content, {
+              delimiters: [
+                { left: '$$', right: '$$', display: true },
+                { left: '\\[', right: '\\]', display: true },
+                { left: '\\(', right: '\\)', display: false },
+                { left: '$', right: '$', display: false }
+              ],
+              throwOnError: false
+            })
+          }
+        }
         // 自动发送排队中的下一条消息
         if (state.sendQueue.length > 0) {
           var nextText = state.sendQueue.shift()
@@ -791,46 +818,6 @@
   }
 
   var recognition = null
-
-  function toggleVoiceInput() {
-    var SR = window.SpeechRecognition || window.webkitSpeechRecognition
-    if (!SR) {
-      toast('当前浏览器不支持语音输入')
-      return
-    }
-    if (recognition) {
-      recognition.stop()
-      return
-    }
-    var base = inputEl.value.trim()
-    recognition = new SR()
-    recognition.lang = 'zh-CN'
-    recognition.interimResults = true
-    recognition.continuous = false
-    recognition.onresult = function (event) {
-      var text = ''
-      for (var i = 0; i < event.results.length; i++) text += event.results[i][0].transcript
-      inputEl.value = (base ? base + ' ' : '') + text
-      autoGrow()
-    }
-    recognition.onerror = function () {
-      toast('语音识别未完成，请检查麦克风权限')
-    }
-    recognition.onend = function () {
-      recognition = null
-      $('mic-btn').classList.remove('listening')
-      $('mic-btn').setAttribute('aria-label', '语音输入')
-    }
-    try {
-      recognition.start()
-      $('mic-btn').classList.add('listening')
-      $('mic-btn').setAttribute('aria-label', '停止语音输入')
-      toast('请说话，再点一次可停止')
-    } catch (e) {
-      recognition = null
-      toast('无法启动语音输入')
-    }
-  }
 
   /* ---------------- 设置：提供商管理 ---------------- */
 
@@ -1032,7 +1019,6 @@
     $('chat-search').addEventListener('input', renderSidebar)
     $('attach-btn').onclick = function () { $('attachment-input').click() }
     $('attachment-input').addEventListener('change', attachTextFile)
-    $('mic-btn').onclick = toggleVoiceInput
     $('theme-toggle').onclick = function () {
       var isDark = state.settings.theme === 'dark' ||
         (state.settings.theme !== 'light' && isSystemDark())
