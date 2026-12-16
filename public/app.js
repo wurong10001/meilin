@@ -243,9 +243,10 @@
       var answer = t.slice(tIdx + '</think>'.length).trim()
       t = (thinking ? '<thinking>' + thinking + '</thinking>\n\n' : '') + answer
     } else if (aIdx >= 0) {
-      // 有 <|analysis|> 但没有 </think>（可能是流式进行中），把后面的都当思考
+      // 有 <|analysis|> 但还没有 </think>（流式进行中）：保留未闭合的 <thinking>，
+      // 让 isThinking 能判出来；不要伪造闭合标签，否则「思考中」分支永远是死代码
       var thinking2 = t.slice(aIdx + '<|analysis|>'.length).trim()
-      t = thinking2 ? '<thinking>' + thinking2 + '</thinking>' : ''
+      t = thinking2 ? '<thinking>' + thinking2 : ''
     }
 
     // 移除残留的控制标记
@@ -263,69 +264,102 @@
     try { return window.MD.render(sanitizeContent(text)) } catch (e) { return '<pre>' + esc(text) + '</pre>' }
   }
 
+  /** 把清洗后的文本切成片段序列，支持一段正文里出现多段 <thinking>
+   *  片段：{ kind:'think'|'text', text, open:未闭合=流式思考中 }
+   */
+  function splitThinking(clean) {
+    var segs = []
+    var re = /<thinking>([\s\S]*?)(<\/thinking>|$)/g
+    var last = 0
+    var m
+    while ((m = re.exec(clean)) !== null) {
+      var pre = clean.slice(last, m.index)
+      if (pre.trim()) segs.push({ kind: 'text', text: pre })
+      segs.push({ kind: 'think', text: m[1].trim(), open: m[0].indexOf('</thinking>') < 0 })
+      last = m.index + m[0].length
+    }
+    var tail = clean.slice(last)
+    if (tail.trim()) segs.push({ kind: 'text', text: tail })
+    return segs
+  }
+
+  /** 去掉思考段，只留下要给模型看/复制给用户的正文 */
+  function visibleText(clean) {
+    return splitThinking(clean)
+      .filter(function (s) { return s.kind === 'text' })
+      .map(function (s) { return s.text })
+      .join('')
+      .trim()
+  }
+
+  /** 流式思考中：只渲染尾部 N 行，避免每来一个 delta 都渲染全文（手机上不卡） */
+  function renderLiveThinking(text) {
+    var lines = text.split('\n')
+    var last = lines.slice(-4)
+    if (last.length && last[0].length > 60) {
+      // 第一行只保留下半截，做出「正在生长」的读感
+      last[0] = last[0].slice(Math.ceil(last[0].length / 2))
+    }
+    return MD.render(last.join('\n'))
+  }
+
+  function renderThinkingBlock(text, live) {
+    var label = live ? '思考中' : '思考过程'
+    var body = live ? renderLiveThinking(text) : ''
+    return (
+      '<div class="thinking-block ' + (live ? 'thinking-status' : 'thinking-complete') + '">' +
+      '<div class="thinking-header" data-th="1" role="button" tabindex="0" aria-expanded="false">' +
+      '<span class="thinking-label">' + label + '</span>' +
+      '<button class="thinking-toggle-btn" type="button" data-th="1" aria-label="切换思考链展开/折叠">展开</button>' +
+      '</div>' +
+      // 思考完成时内容区先留空，展开时才渲染全文；原文存 data-text，避免转义踩坑
+      '<div class="thinking-content' + (live ? ' live' : '') + '" data-th="1"' +
+      (live ? '' : ' data-text="' + esc(text) + '"') + '>' + body + '</div>' +
+      '</div>'
+    )
+  }
+
   /** 渲染单条消息的完整 HTML（原始文本 → 思考链块 + 正文）
-   * clean 是 sanitizeContent 的结果；isThinking 表示是否还在思考中
+   *  clean 是 sanitizeContent 的结果；isThinking 表示是否还在思考中
    */
   function renderMessageContent(clean, isThinking) {
-    // 提取 <thinking>...</thinking>（含未闭合情况）
-    var m = /<thinking>([\s\S]*?)(<\/thinking>|$)/.exec(clean)
-    var thinkingText = ''
-    var bodyText = clean
-    if (m) {
-      thinkingText = m[1].trim()
-      bodyText = clean.slice(m[0].length).trim()
-    }
+    var segs = splitThinking(clean)
     var out = ''
-    if (thinkingText) {
-      var lines = thinkingText.split('\n')
-      var fullHtml = MD.render(thinkingText)
-      var fullEsc = fullHtml.replace(/"/g, '&quot;')
-      var label = isThinking ? '思考中' : '思考过程'
-      if (isThinking) {
-        // 思考中：显示最后4行，第一行只显示下半部分
-        var last4 = lines.slice(-4)
-        if (last4.length) {
-          var half = Math.ceil(last4[0].length / 2)
-          last4[0] = last4[0].slice(half)
-        }
-        out +=
-          '<div class="thinking-block thinking-status">' +
-          '<div class="thinking-header"><span class="thinking-label">' + label + '</span></div>' +
-          '<div class="thinking-content" data-expanded="true">' + MD.render(last4.join('\n')) + '</div>' +
-          '</div>'
-      } else {
-        // 思考完成：隐藏时只显示标签容器，点击切换展开/折叠
-        out +=
-          '<div class="thinking-block thinking-complete">' +
-          '<div class="thinking-header"><span class="thinking-label">' + label + '</span></div>' +
-          '<div class="thinking-content" data-expanded="false" data-full-html="' + fullEsc + '" onclick="toggleThinking(this)"></div>' +
-          '</div>'
+    var lastThink = -1
+    segs.forEach(function (s, i) {
+      if (s.kind === 'think') lastThink = i
+    })
+    segs.forEach(function (s, i) {
+      if (s.kind === 'text') {
+        out += MD.render(s.text)
+        return
       }
-    }
-    if (bodyText) {
-      out += MD.render(bodyText)
-    }
+      // 未闭合，或「还在线且是最后一段」都算思考中
+      var live = s.open || (isThinking && i === lastThink)
+      out += renderThinkingBlock(s.text, live)
+    })
     return out
   }
 
-  /** 切换思考链展开/折叠 */
-  window.toggleThinking = function (btn) {
-    var contentDiv = btn.closest('.thinking-content')
-    if (!contentDiv) return
-    var isExpanded = contentDiv.classList.contains('expanded')
-    var fullHtml = btn.getAttribute('data-full-html')
-    if (isExpanded) {
-      // 折叠：清空内容区域，只保留标签
-      contentDiv.innerHTML = ''
-      contentDiv.classList.remove('expanded')
-      btn.textContent = '展开思考'
-    } else {
-      // 展开：显示完整内容
-      if (fullHtml) {
-        contentDiv.innerHTML = fullHtml.replace(/&quot;/g, '"')
-      }
-      contentDiv.classList.add('expanded')
-      btn.textContent = '折叠'
+  /** 切换思考链展开/折叠
+   *  点击目标可以是 header 或里面的按钮，两者都在 block 上用 data-th 标记；
+   *  原文存 data-text，展开时再渲染，折叠时清空，绝不误伤正文。
+   */
+  window.toggleThinking = function (target) {
+    var block = target.closest ? target.closest('.thinking-block') : null
+    if (!block) return
+    var content = block.querySelector('.thinking-content')
+    var header = block.querySelector('.thinking-header')
+    var btn = block.querySelector('.thinking-toggle-btn')
+    if (!content) return
+    var expanded = content.classList.toggle('expanded')
+    content.setAttribute('data-expanded', expanded ? 'true' : 'false')
+    if (header) header.setAttribute('aria-expanded', expanded ? 'true' : 'false')
+    if (btn) btn.textContent = expanded ? '折叠' : '展开'
+    if (expanded && !content.classList.contains('live')) {
+      content.innerHTML = MD.render(content.getAttribute('data-text') || '')
+    } else if (!expanded) {
+      content.innerHTML = ''
     }
   }
 
@@ -389,6 +423,22 @@
   }
 
   function bindMessageActions() {
+    // 思考链：点标题区或「展开」按钮都能切换（键盘也能操作）
+    messagesEl.querySelectorAll('.thinking-block').forEach(function (bl) {
+      var header = bl.querySelector('.thinking-header')
+      var btn = bl.querySelector('.thinking-toggle-btn')
+      if (header) {
+        header.onclick = function () { window.toggleThinking(header) }
+        header.onkeydown = function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault()
+            window.toggleThinking(header)
+          }
+        }
+      }
+      if (btn) btn.onclick = function (e) { e.stopPropagation(); window.toggleThinking(btn) }
+    })
+
     // 信息按钮：显示消息详细信息
     messagesEl.querySelectorAll('[data-info]').forEach(function (b) {
       b.onclick = function () {
@@ -408,6 +458,8 @@
             if (u.prompt_tokens != null) lines.push('输入 Token：' + u.prompt_tokens)
             if (u.completion_tokens != null) lines.push('输出 Token：' + u.completion_tokens)
             if (u.total_tokens != null) lines.push('总 Token：' + u.total_tokens)
+              var rt = (u.completion_tokens_details && u.completion_tokens_details.reasoning_tokens) || (u.output_token_details && u.output_token_details.reasoning_tokens)
+              if (rt != null) lines.push('推理 Token：' + rt)
           }
           // 性能指标
           if (m.ttft != null) lines.push('首字延迟(TTFT)：' + m.ttft + ' ms')
@@ -422,7 +474,8 @@
           }
         }
         var clean = sanitizeContent(m.content)
-        lines.push('字符数：' + (clean ? clean.length : 0))
+        var vis = visibleText(clean)
+        lines.push('字符数：' + (vis ? vis.length : 0))
         if (m.reason) lines.push('结束原因：' + m.reason)
         showMessageInfo(lines.join('\n'))
       }
@@ -441,7 +494,8 @@
       b.onclick = function () {
         var m = activeChat().messages[+b.getAttribute('data-copymsg')]
         if (!m) return
-        copyText(m.content)
+        // 复制给用户看的是正文，不要带上思考链标记
+        copyText(visibleText(sanitizeContent(m.content)))
         b.textContent = '已复制'
         setTimeout(function () { b.textContent = '复制' }, 1200)
       }
@@ -589,22 +643,10 @@
     return eff
   }
 
-  /** 让滑条轨道显示 accent 填充进度 */
-  function paintSlider(slider) {
-    if (!slider) return
-    var min = parseFloat(slider.min || 0)
-    var max = parseFloat(slider.max || 100)
-    var val = parseFloat(slider.value || 0)
-    var pct = max > min ? ((val - min) / (max - min)) * 100 : 0
-    slider.style.background =
-      'linear-gradient(to right, var(--accent) 0%, var(--accent) ' + pct +
-      '%, color-mix(in srgb, var(--fg) 14%, transparent) ' + pct + '%, color-mix(in srgb, var(--fg) 14%, transparent) 100%)'
-  }
-
   /** 根据 thinking_effort 等级更新滑动条显示 */
   function updateThinkingEffortUI(effortList) {
-    var slider = $('effort-slider')
-    var label = $('effort-value')
+    var slider = $('s-thinking')
+    var label = $('s-thinking-label')
     if (!slider || !label) return
 
     var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
@@ -620,21 +662,62 @@
     var currentEffort = effortList[currentVal] || effortList[0]
     slider.max = effortList.length - 1
     label.textContent = labels[currentEffort] || currentEffort
-    paintSlider(slider)
 
     // 保存当前选择
     state.settings.thinkingEffort = currentEffort
     saveAll()
+    // 输入框上方气泡按钮同步
+    syncEffortChip()
+    renderEffortTicks()
   }
 
   /** 获取当前滑动条对应的 thinking_effort 值 */
   function getCurrentThinkingEffort() {
-    var slider = $('effort-slider')
+    var slider = $('s-thinking')
     if (!slider) return state.settings.thinkingEffort || 'medium'
     var active = state.active
     var effortList = getModelThinkingEffort(active)
     var idx = parseInt(slider.value, 10)
     return effortList[idx] || effortList[0] || 'medium'
+  }
+
+  var EFFORT_LABELS = { off: '关闭', low: '低', medium: '中等', high: '高' }
+
+  /** 同步输入框上方那个气泡按钮的文案（🧠 中等 / 🧠 关闭 …） */
+  function syncEffortChip() {
+    var chip = $('effort-chip-label')
+    if (!chip) return
+    var effort = getCurrentThinkingEffort()
+    chip.textContent = EFFORT_LABELS[effort] || effort
+  }
+
+  /** 弹层里的档位刻度：按当前模型支持的等级画点 */
+  function renderEffortTicks() {
+    var box = $('effort-ticks')
+    if (!box) return
+    var effortList = getModelThinkingEffort(state.active)
+    box.innerHTML = effortList
+      .map(function (e) {
+        return '<span class="effort-tick' + (e === state.settings.thinkingEffort ? ' on' : '') + '"></span>'
+      })
+      .join('')
+  }
+
+  function openEffortPopover() {
+    var pop = $('effort-popover')
+    if (!pop) return
+    renderEffortTicks()
+    pop.hidden = false
+    var chip = $('effort-chip')
+    if (chip) chip.setAttribute('aria-expanded', 'true')
+  }
+
+  function closeEffortPopover() {
+    var pop = $('effort-popover')
+    if (!pop) return
+    pop.hidden = true
+    var chip = $('effort-chip')
+    if (chip) chip.setAttribute('aria-expanded', 'false')
   }
 
   async function refreshFreeModels() {
@@ -683,7 +766,9 @@
     sys += '\n\n重要：直接给出最终答案，不要输出任何内部标签（如 <|channel|> <|analysis|> <assistant> 等），不要输出你的思考过程或分析笔记。'
     arr.push({ role: 'system', content: sys })
     chat.messages.forEach(function (m) {
-      arr.push({ role: m.role, content: m.content })
+      // 回传历史时去掉思考段：思考链只用于展示，不该再塞回模型
+      var content = m.role === 'assistant' ? visibleText(sanitizeContent(m.content)) : sanitizeContent(m.content)
+      if (content) arr.push({ role: m.role, content: content })
     })
     return arr
   }
@@ -727,6 +812,26 @@
     }, onDelta, signal, onUsage)
   }
 
+  /** 各家 OpenAI 兼容端的推理字段不统一，这里归一成一段文本
+   *  DeepSeek/Kimi: delta.reasoning_content
+   *  OpenRouter/Qwen: delta.reasoning 或 delta.reasoning_details[]
+   *  部分网关: delta.thinking
+   */
+  function pickReasoning(d) {
+    if (!d) return ''
+    if (typeof d.reasoning_content === 'string') return d.reasoning_content
+    if (typeof d.reasoning === 'string') return d.reasoning
+    if (typeof d.thinking === 'string') return d.thinking
+    var rd = d.reasoning_details
+    if (typeof rd === 'string') return rd
+    if (Array.isArray(rd)) {
+      return rd
+        .map(function (x) { return typeof x === 'string' ? x : (x && (x.text || x.summary || x.content)) || '' })
+        .join('')
+    }
+    return ''
+  }
+
   function fetchSSE(url, init, onDelta, signal, onUsage) {
     return fetch(url, Object.assign({ method: 'POST' }, init, { signal: signal })).then(function (res) {
       if (!res.ok || !res.body) {
@@ -740,10 +845,32 @@
       var dec = new TextDecoder()
       var buf = ''
       var full = ''
+      var phase = 'answer' // 'think' | 'answer'：把独立推理字段归一成 <thinking> 包裹的正文
+
+      function push(text) {
+        if (!text) return
+        full += text
+        onDelta(text)
+      }
+      function openThink() {
+        if (phase !== 'think') {
+          phase = 'think'
+          push('<thinking>\n')
+        }
+      }
+      function closeThink() {
+        if (phase === 'think') {
+          phase = 'answer'
+          push('\n</thinking>\n\n')
+        }
+      }
 
       function pump() {
         return reader.read().then(function (r) {
-          if (r.done) return full
+          if (r.done) {
+            closeThink()
+            return full
+          }
           buf += dec.decode(r.value, { stream: true })
           var blocks = buf.split(/\r?\n\r?\n/)
           buf = blocks.pop()
@@ -761,10 +888,10 @@
                   onUsage(chunk.usage)
                 }
                 var delta = chunk.choices && chunk.choices[0] && (chunk.choices[0].delta || chunk.choices[0].message)
-                if (delta && delta.content) {
-                  full += delta.content
-                  onDelta(delta.content)
-                }
+                if (!delta) continue
+                var think = pickReasoning(delta)
+                if (think) openThink(), push(think)
+                if (delta.content) closeThink(), push(delta.content)
               } catch (e) {}
             }
           }
@@ -1070,7 +1197,7 @@
     s.temperature = isNaN(t) ? 0.7 : Math.max(0, Math.min(2, t))
     s.system = $('s-system').value
     // 保存思考强度
-    var thinkingSlider = $('effort-slider')
+    var thinkingSlider = $('s-thinking')
     if (thinkingSlider) {
       var effortList = getModelThinkingEffort(state.active)
       var idx = parseInt(thinkingSlider.value, 10)
@@ -1123,24 +1250,9 @@
     $('p-models').innerHTML = ''
     $('p-fetch-status').textContent = ''
     renderProviderList()
-    initEffortSlider()
+    // 思考强度滑条已移入输入框上方，这里按已存等级回填位置
+    initThinkingEffort()
     $('settings-modal').hidden = false
-  }
-
-  /** 初始化思考强度滑动条（输入区上方） */
-  function initEffortSlider() {
-    var effortList = getModelThinkingEffort(state.active)
-    var slider = $('effort-slider')
-    var label = $('effort-value')
-    if (!slider || !label) return
-    var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
-    var currentVal = state.settings.thinkingEffort || effortList[0] || 'medium'
-    var idx = effortList.indexOf(currentVal)
-    if (idx < 0) idx = 0
-    slider.value = idx
-    slider.max = effortList.length - 1
-    label.textContent = labels[effortList[idx]] || effortList[idx]
-    paintSlider(slider)
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -1181,8 +1293,8 @@
     }
     $('p-fetch').onclick = fetchProviderModels
 
-    // 思考强度滑动条变化事件
-    var thinkingSlider = $('effort-slider')
+    // 思考强度滑动条变化事件（滑条已移入输入框上方的弹层）
+    var thinkingSlider = $('s-thinking')
     if (thinkingSlider) {
       thinkingSlider.addEventListener('input', function () {
         var effortList = getModelThinkingEffort(state.active)
@@ -1190,11 +1302,39 @@
         var effort = effortList[idx] || effortList[0] || 'medium'
         state.settings.thinkingEffort = effort
         saveAll()
-        var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
-        $('effort-value').textContent = labels[effort] || effort
-        paintSlider(this)
+        $('s-thinking-label').textContent = EFFORT_LABELS[effort] || effort
+        syncEffortChip()
+        renderEffortTicks()
       })
     }
+
+    // 气泡按钮：点开/收起思考强度弹层
+    var effortChip = $('effort-chip')
+    if (effortChip) {
+      effortChip.onclick = function (e) {
+        e.stopPropagation()
+        var pop = $('effort-popover')
+        if (!pop) return
+        if (pop.hidden) openEffortPopover()
+        else closeEffortPopover()
+      }
+    }
+    if ($('effort-popover-close')) $('effort-popover-close').onclick = closeEffortPopover
+    // 点空白处收起弹层
+    document.addEventListener('click', function (e) {
+      var pop = $('effort-popover')
+      if (!pop || pop.hidden) return
+      var box = $('effort-chip')
+      if (e.target.closest && (e.target.closest('#effort-popover') || e.target.closest('#effort-chip'))) return
+      closeEffortPopover()
+    })
+    // 键盘 Escape 已由全局 Escape 处理，这里补弹层优先收起
+    document.addEventListener('keydown', function (e) {
+      if (e.key !== 'Escape') return
+      var pop = $('effort-popover')
+      if (!pop || pop.hidden) return
+      closeEffortPopover()
+    })
 
     $('btn-action').onclick = function () {
       if (state.streaming) {
@@ -1249,6 +1389,23 @@
 
   /* ---------------- 启动 ---------------- */
 
+  /** 把滑条/气泡按已存的 thinkingEffort 回填（滑条从设置搬进输入框后，启动时也要回填） */
+  function initThinkingEffort() {
+    var effortList = getModelThinkingEffort(state.active)
+    var slider = $('s-thinking')
+    var label = $('s-thinking-label')
+    if (slider && label) {
+      var currentVal = state.settings.thinkingEffort || effortList[0] || 'medium'
+      var idx = effortList.indexOf(currentVal)
+      if (idx < 0) idx = 0
+      slider.value = idx
+      slider.max = effortList.length - 1
+      label.textContent = EFFORT_LABELS[currentVal] || currentVal
+    }
+    syncEffortChip()
+    renderEffortTicks()
+  }
+
   function boot() {
     applyTheme(state.settings.theme || 'system')
     bind()
@@ -1256,14 +1413,16 @@
     else state.activeId = state.chats[0].id
     renderSidebar()
     renderMessages()
+    initThinkingEffort()
     refreshServerStatus().then(function () {
       refreshFreeModels()
       if (!state.active || (!state.active.model && state.active.type === 'server')) {
         state.active = { type: 'server', model: state.settings.serverModel || state.serverConfig.model || '' }
       }
       renderModelSelect()
+      // 模型列表加载完，档位可能变化，再回填一次
+      initThinkingEffort()
     })
-    initEffortSlider()
     inputEl.focus()
   }
 

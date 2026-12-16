@@ -62,11 +62,27 @@
         <div id="messages" class="messages"></div>
 
         <div class="composer">
-          <div class="effort-bar" id="effort-bar">
-            <span class="effort-label">思考强度</span>
-            <span class="effort-min">关闭</span>
-            <input id="effort-slider" type="range" min="0" max="3" step="1" value="2" aria-label="思考强度" />
-            <span class="effort-value" id="effort-value">中等</span>
+          <div class="composer-chips">
+            <div class="effort-anchor">
+              <button id="effort-chip" class="effort-chip" type="button" aria-haspopup="dialog" aria-expanded="false">
+                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8a6.2 6.2 0 0 0-1.5 12.2l1-1.1a4.5 4.5 0 1 1 2.9-4.9l1 1.1A6.2 6.2 0 0 0 8 1.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="9.3" r="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.6V9.3M8 10.9v1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                <span id="effort-chip-label">中等</span>
+              </button>
+              <div id="effort-popover" class="effort-popover" role="dialog" aria-label="思考强度" hidden>
+                <div class="effort-popover-head">
+                  <span>思考强度</span>
+                  <button id="effort-popover-close" class="effort-popover-close" type="button" aria-label="关闭">✕</button>
+                </div>
+                <div class="effort-slider-wrap">
+                  <span class="effort-end">关闭</span>
+                  <input id="s-thinking" type="range" min="0" max="3" step="1" aria-label="思考强度">
+                  <span id="s-thinking-label" class="effort-end">中等</span>
+                </div>
+                <div class="effort-ticks" id="effort-ticks"></div>
+                <div class="effort-foot">控制模型思考深度，越高越慢也越深</div>
+              </div>
+            </div>
+            <div class="composer-chip-row" hidden><div class="composer-chip-text">思考强度</div></div>
           </div>
           <div class="input-wrap">
             <button id="attach-btn" class="composer-btn" type="button" aria-label="添加文本附件" title="添加文本附件">
@@ -126,7 +142,7 @@
            </div>
            <label>默认免费模型<input id="s-model" type="text" list="model-options" placeholder="deepseek-chat" /><datalist id="model-options"></datalist></label>
            <label>随机性（temperature）<input id="s-temp" type="number" min="0" max="2" step="0.1" /></label>
-           <label>系统提示词<textarea id="s-system" rows="3" placeholder="你是一个有用的助手"></textarea></label>
+                       <label>系统提示词<textarea id="s-system" rows="3" placeholder="你是一个有用的助手"></textarea></label>
 
           </section>
 
