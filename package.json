@@ -24,5 +24,8 @@
         "description": "默认模型名（可选），如 deepseek-chat"
       }
     }
+  },
+  "dependencies": {
+    "katex": "0.18.2"
   }
 }

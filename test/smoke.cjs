@@ -46,6 +46,9 @@ async function waitFor(fn, ms, label) {
   ck('Library 模块挂载', !!w.Library)
   ck('Plugins 模块挂载', !!w.Plugins)
   ck('示例插件已安装', w.Plugins && w.Plugins.count() >= 1)
+  const inlineMath = w.MD.render('质能方程 $E = mc^2$')
+  const displayMath = w.MD.render('$$x = \\\\frac{-b}{2a}$$')
+  ck('行内与块级公式定界符保留给 KaTeX', inlineMath.includes('$E = mc^2$') && displayMath.includes('$$x = \\\\frac{-b}{2a}$$'))
 
   // ---------- 2. 添加提供商（mock /models） ----------
   $('settings-btn').click()
@@ -106,7 +109,14 @@ async function waitFor(fn, ms, label) {
     if (us.indexOf('api.openai.com') >= 0 && us.endsWith('/chat/completions')) {
       capturedBody = JSON.parse(opts.body)
       const enc = new TextEncoder()
-      const parts = ['好的：\n\n```python\nprint("hi")\n```\n\n完成。', '']
+      const formulaReply = String.raw`行内公式 $E = mc^2$
+
+$$x = \frac{-b}{2a}$$
+
+$$\begin{pmatrix} a & b \\ c & d \end{pmatrix}$$
+
+$$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
+      const parts = ['好的：\n\n```python\nprint("hi")\n```\n\n' + formulaReply, '']
       const stream = new globalThis.ReadableStream({
         start(c) {
           parts.forEach((t) => c.enqueue(enc.encode('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: t }, finish_reason: null }] }) + '\n\n')))
@@ -118,11 +128,16 @@ async function waitFor(fn, ms, label) {
     }
     return realFetch(u, opts)
   }
-  $('input').value = '写个hello world'
+  $('input').value = '写个hello world $a^2 + b^2 = c^2$'
   $('btn-action').click()
   await waitFor(() => $('btn-action').classList.contains('stop'), 5000, '开始流式')
   await waitFor(() => !$('btn-action').classList.contains('stop'), 15000, '流式结束')
   await sleep(300)
+  await waitFor(() => doc.querySelectorAll('.content .katex').length === 5, 5000, '行内、分式、矩阵和分段公式渲染')
+  ck('本地 KaTeX 渲染行内、块级、矩阵和分段公式',
+    doc.querySelectorAll('.msg.user .katex').length === 1 &&
+    doc.querySelectorAll('.msg.assistant .katex').length === 4 &&
+    doc.querySelectorAll('.msg.assistant .katex-display').length === 3)
   const msgs = [...doc.querySelectorAll('.msg .content')].map((n) => n.textContent)
   ck('提供商流式回复渲染', msgs.some((t) => t.indexOf('print("hi")') >= 0))
   ck('请求体带 thinking_effort', capturedBody && typeof capturedBody.thinking_effort === 'string')

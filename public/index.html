@@ -6,9 +6,56 @@
     <title>Meilin</title>
     <link rel="stylesheet" href="/style.css" />
     <!-- KaTeX 数学公式渲染 -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+    <link rel="stylesheet" href="/katex/katex.min.css" onerror="window.__katexCssFailed = true" />
+    <script defer src="/katex/katex.min.js"></script>
+    <script defer src="/katex/contrib/auto-render.min.js"></script>
+    <script>
+      (function () {
+        function loadFallback(urls, kind) {
+          return new Promise(function (resolve, reject) {
+            function next() {
+              if (!urls.length) { reject(new Error('KaTeX 备用资源加载失败')); return }
+              var node = document.createElement(kind === 'style' ? 'link' : 'script')
+              if (kind === 'style') {
+                node.rel = 'stylesheet'
+                node.href = urls.shift()
+              } else {
+                node.src = urls.shift()
+                node.async = true
+              }
+              node.onload = resolve
+              node.onerror = function () { node.remove(); next() }
+              document.head.appendChild(node)
+            }
+            next()
+          })
+        }
+        window.addEventListener('load', function () {
+          var css = window.__katexCssFailed
+            ? loadFallback([
+            'https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.2/katex.min.css',
+            'https://unpkg.com/katex@0.18.2/dist/katex.min.css'
+            ], 'style')
+            : Promise.resolve()
+          var scripts = window.renderMathInElement
+            ? Promise.resolve()
+            : loadFallback([
+              'https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.2/katex.min.js',
+              'https://unpkg.com/katex@0.18.2/dist/katex.min.js'
+            ], 'script').then(function () {
+              return loadFallback([
+                'https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.18.2/contrib/auto-render.min.js',
+                'https://unpkg.com/katex@0.18.2/dist/contrib/auto-render.min.js'
+              ], 'script')
+            })
+          Promise.all([css, scripts]).then(function () {
+            if (window.__onMathReady) window.__onMathReady()
+          }).catch(function (error) {
+            console.error(error)
+          })
+        })
+      })()
+    </script>
     <!-- Monaco Editor：代码块只读渲染（CDN 失败时自动降级为内置高亮） -->
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/editor/editor.main.css" />
   </head>

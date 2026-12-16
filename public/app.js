@@ -468,6 +468,7 @@
     if (expanded && !content.classList.contains('live')) {
       content.innerHTML = MD.render(content.getAttribute('data-text') || '')
       enhanceCodeBlocks(content)
+      renderMath(content)
     } else if (!expanded) {
       content.innerHTML = ''
     }
@@ -497,8 +498,8 @@
     c.messages.forEach(function (m, i) {
       var isAssistant = m.role === 'assistant'
       var clean = sanitizeContent(m.content)
-      // 助手消息用 renderMessageContent 处理思考链+正文；用户消息直接转义
-      var contentHtml = m.role === 'user' ? esc(clean) : renderMessageContent(clean, false)
+      // 助手消息处理思考链；所有消息的文本都经过安全 Markdown 渲染。
+      var contentHtml = m.role === 'user' ? MD.render(clean) : renderMessageContent(clean, false)
       // 组装消息操作按钮（含信息按钮）
       var actions = '<div class="msg-actions">'
       actions += '<button class="msg-info-btn" data-info="' + i + '" title="消息信息">ⓘ</button>'
@@ -755,8 +756,17 @@
   ]
   function renderMath(root) {
     if (!window.renderMathInElement || !root) return
-    try { window.renderMathInElement(root, { delimiters: MATH_DELIMS, throwOnError: false }) } catch (e) {}
+    try {
+      window.renderMathInElement(root, {
+        delimiters: MATH_DELIMS,
+        throwOnError: false,
+        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code', 'option', 'annotation']
+      })
+    } catch (e) {
+      console.warn('KaTeX 渲染失败', e)
+    }
   }
+  window.__onMathReady = function () { renderMath(messagesEl) }
 
   function copyText(t) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
