@@ -227,20 +227,33 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   }
 
-  /** 清洗消息内容：移除系统注入的安全标注、模型控制标记等内部数据 */
+  /** 清洗消息内容：把模型控制标记规范化为标准 <thinking> 标签 */
   function sanitizeContent(text) {
     var t = String(text == null ? '' : text)
     // 移除 <ds_safety>...</ds_safety> 标签及其中内容
     t = t.replace(/<ds_safety>[\s\S]*?<\/ds_safety>/g, '')
-    // 移除模型控制标记：<assistant1> <|channel|>final <|constrain|>visible <|analysis|> <|im_start|> 等
-    t = t.replace(/<\|[^|]*\|>/g, '')          // 移除 <|xxx|> 或 <|xxx> 形式的标记
-    t = t.replace(/<\/?assistant\d*>/gi, '')   // 移除 <assistant> / <assistant1> 标记
-    t = t.replace(/<\/?(system|user)>/gi, '') // 移除角色标记
-    // 移除标记剥离后残留的控制词（仅在行首连续出现时）
-    t = t.replace(/^(?:final|visible|analysis|commentary|thinking|internal|reasoning)\s*/i, '')
-    // 移除标签后紧跟的 Safe/Unsafe 等判定词（独立成行或在开头）
     t = t.replace(/^\s*(Safe|Unsafe|安全|不安全)\b\s*/i, '')
     t = t.replace(/\n\s*(Safe|Unsafe|安全|不安全)\b\s*/gi, '\n')
+
+    // 处理 <|analysis|>... </think> 格式：转换为标准 <thinking>...</thinking>
+    var aIdx = t.indexOf('<|analysis|>')
+    var tIdx = t.indexOf('</think>')
+    if (aIdx >= 0 && tIdx > aIdx) {
+      var thinking = t.slice(aIdx + '<|analysis|>'.length, tIdx).trim()
+      var answer = t.slice(tIdx + '</think>'.length).trim()
+      t = (thinking ? '<thinking>' + thinking + '</thinking>\n\n' : '') + answer
+    } else if (aIdx >= 0) {
+      // 有 <|analysis|> 但没有 </think>（可能是流式进行中），把后面的都当思考
+      var thinking2 = t.slice(aIdx + '<|analysis|>'.length).trim()
+      t = thinking2 ? '<thinking>' + thinking2 + '</thinking>' : ''
+    }
+
+    // 移除残留的控制标记
+    t = t.replace(/<\|[^|]*\|>/g, '')
+    t = t.replace(/<\/?assistant\d*>/gi, '')
+    t = t.replace(/<\/?(system|user)>/gi, '')
+    // 移除行首残留控制词
+    t = t.replace(/^(?:final|visible|analysis|commentary|internal|reasoning)\s*/i, '')
     // 清理多余空行
     t = t.replace(/\n{3,}/g, '\n\n').trim()
     return t
@@ -250,52 +263,49 @@
     try { return window.MD.render(sanitizeContent(text)) } catch (e) { return '<pre>' + esc(text) + '</pre>' }
   }
 
-  /** 渲染思考链：检测 <thinking>...</thinking> 标签
-   * 隐藏模式只显示前 3 行，点击展开按钮可完整查看
+  /** 渲染单条消息的完整 HTML（原始文本 → 思考链块 + 正文）
+   * clean 是 sanitizeContent 的结果；isThinking 表示是否还在思考中
    */
-  /** 渲染思考链：检测 <thinking>...</thinking> 标签
-   * isThinking: true 表示正在思考中，显示最后4行；false 表示思考已结束，隐藏时只显示标签容器
-   */
-  function renderThinking(html, isThinking) {
-    var thinkingRegex = /<thinking>([\s\S]*?)<\/thinking>/g
-    if (!thinkingRegex.test(html)) return html
-    return html.replace(thinkingRegex, function (match, thinkingContent) {
-      var trimmed = thinkingContent.trim()
-      if (!trimmed) return '' // 思考内容为空时完全不显示
-      var lines = trimmed.split('\n')
-      var fullHtml = MD.render(trimmed)
-      var fullHtmlEscaped = fullHtml.replace(/"/g, '&quot;')
+  function renderMessageContent(clean, isThinking) {
+    // 提取 <thinking>...</thinking>（含未闭合情况）
+    var m = /<thinking>([\s\S]*?)(<\/thinking>|$)/.exec(clean)
+    var thinkingText = ''
+    var bodyText = clean
+    if (m) {
+      thinkingText = m[1].trim()
+      bodyText = clean.slice(m[0].length).trim()
+    }
+    var out = ''
+    if (thinkingText) {
+      var lines = thinkingText.split('\n')
+      var fullHtml = MD.render(thinkingText)
+      var fullEsc = fullHtml.replace(/"/g, '&quot;')
       var label = isThinking ? '思考中' : '思考过程'
-
       if (isThinking) {
         // 思考中：显示最后4行，第一行只显示下半部分
-        var last4Lines = lines.slice(-4)
-        // 如果有多行，第一行只显示下半部分（取字符后半段）
-        if (lines.length > 0) {
-          var firstLine = last4Lines[0]
-          if (firstLine.length > 0) {
-            var halfLen = Math.ceil(firstLine.length / 2)
-            last4Lines[0] = firstLine.slice(halfLen)
-          }
+        var last4 = lines.slice(-4)
+        if (last4.length) {
+          var half = Math.ceil(last4[0].length / 2)
+          last4[0] = last4[0].slice(half)
         }
-        var previewHtml = MD.render(last4Lines.join('\n'))
-        return (
+        out +=
           '<div class="thinking-block thinking-status">' +
           '<div class="thinking-header"><span class="thinking-label">' + label + '</span></div>' +
-          '<div class="thinking-content" data-expanded="true">' + previewHtml + '</div>' +
+          '<div class="thinking-content" data-expanded="true">' + MD.render(last4.join('\n')) + '</div>' +
           '</div>'
-        )
       } else {
         // 思考完成：隐藏时只显示标签容器，点击切换展开/折叠
-        var fullHtmlEscaped = fullHtml.replace(/"/g, '&quot;')
-        return (
+        out +=
           '<div class="thinking-block thinking-complete">' +
           '<div class="thinking-header"><span class="thinking-label">' + label + '</span></div>' +
-          '<div class="thinking-content" data-expanded="false" data-full-html="' + fullHtmlEscaped + '" onclick="toggleThinking(this)"></div>' +
+          '<div class="thinking-content" data-expanded="false" data-full-html="' + fullEsc + '" onclick="toggleThinking(this)"></div>' +
           '</div>'
-        )
       }
-    })
+    }
+    if (bodyText) {
+      out += MD.render(bodyText)
+    }
+    return out
   }
 
   /** 切换思考链展开/折叠 */
@@ -343,11 +353,8 @@
     c.messages.forEach(function (m, i) {
       var isAssistant = m.role === 'assistant'
       var clean = sanitizeContent(m.content)
-      var contentHtml = m.role === 'user' ? esc(clean) : md(clean)
-      // 处理思考链：<thinking>...</thinking> 标签
-      if (isAssistant) {
-        contentHtml = renderThinking(contentHtml)
-      }
+      // 助手消息用 renderMessageContent 处理思考链+正文；用户消息直接转义
+      var contentHtml = m.role === 'user' ? esc(clean) : renderMessageContent(clean, false)
       // 组装消息操作按钮（含信息按钮）
       var actions = '<div class="msg-actions">'
       actions += '<button class="msg-info-btn" data-info="' + i + '" title="消息信息">ⓘ</button>'
@@ -807,9 +814,10 @@
         }
         msg.content += delta
         var content = node.querySelector('.content')
-        // 检查思考状态：是否有 <thinking> 且尚未闭合
-        var isThinking = msg.content.includes('<thinking>') && !msg.content.includes('</thinking>')
-        var contentHtml = renderThinking(MD.render(sanitizeContent(msg.content)), isThinking)
+        // 先清洗，再检查思考状态：是否有 <thinking> 且尚未闭合
+        var clean = sanitizeContent(msg.content)
+        var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
+        var contentHtml = renderMessageContent(clean, isThinking)
         content.innerHTML = contentHtml
         // 渲染 KaTeX 数学公式
         if (window.renderMathInElement) {
