@@ -363,6 +363,7 @@
     if (btn) btn.textContent = expanded ? '折叠' : '展开'
     if (expanded && !content.classList.contains('live')) {
       content.innerHTML = MD.render(content.getAttribute('data-text') || '')
+      enhanceCodeBlocks(content)
     } else if (!expanded) {
       content.innerHTML = ''
     }
@@ -413,18 +414,10 @@
     messagesEl.innerHTML = html
     bindMessageActions()
     scrollToBottom()
+    // 代码块交给 Monaco 重着色（CDN 未就绪时保持内置高亮）
+    enhanceCodeBlocks(messagesEl)
     // 渲染 KaTeX 数学公式
-    if (window.renderMathInElement) {
-      window.renderMathInElement(messagesEl, {
-        delimiters: [
-          { left: '$$', right: '$$', display: true },
-          { left: '\\[', right: '\\]', display: true },
-          { left: '\\(', right: '\\)', display: false },
-          { left: '$', right: '$', display: false }
-        ],
-        throwOnError: false
-      })
-    }
+    renderMath(messagesEl)
   }
 
   function bindMessageActions() {
@@ -507,12 +500,96 @@
     })
     messagesEl.querySelectorAll('.code-head .copy').forEach(function (b) {
       b.onclick = function () {
-        var code = b.closest('.code-wrap').querySelector('code')
-        copyText(code ? code.textContent : '')
+        var wrap = b.closest('.code-wrap')
+        // Monaco colorize 后换行是 <br/>，textContent 会丢；优先取登记的原文
+        var code = wrap ? wrap.querySelector('code') : null
+        copyText((wrap && monacoRawText.get(wrap)) || (code ? code.textContent : ''))
         b.textContent = '已复制'
         setTimeout(function () { b.textContent = '复制' }, 1200)
       }
     })
+  }
+
+  /* ---------------- Monaco 代码块渲染 ----------------
+   * 用 monaco.editor.colorize 把代码块重着色（静态 HTML，不建编辑器实例，
+   * 移动端开销小、无 dispose 负担，复制按钮的 textContent 逻辑不受影响）。
+   * 要点：
+   *  - 只在定稿后处理：流式每帧重写 innerHTML，中途跳过；
+   *  - colorize 是异步 Promise，回填前检查节点是否还在，防竞态；
+   *  - 语言映射到 Monaco ID，未知语言保持内置高亮；
+   *  - CDN 失败（__monacoFailed）或 Monaco 未就绪时保持内置高亮。
+   */
+  var MONACO_LANGS = {
+    javascript: 'javascript', js: 'javascript', jsx: 'javascript', mjs: 'javascript', cjs: 'javascript',
+    typescript: 'typescript', ts: 'typescript', tsx: 'typescript',
+    python: 'python', py: 'python',
+    java: 'java', c: 'c', cpp: 'cpp', cc: 'cpp', cxx: 'cpp', h: 'cpp', hpp: 'cpp',
+    csharp: 'csharp', cs: 'csharp', 'c#': 'csharp',
+    go: 'go', golang: 'go',
+    rust: 'rust', rs: 'rust',
+    php: 'php', ruby: 'ruby', rb: 'ruby',
+    sql: 'sql', mysql: 'sql', postgresql: 'sql', sqlite: 'sql',
+    shell: 'shell', bash: 'shell', sh: 'shell', zsh: 'shell', console: 'shell',
+    json: 'json', jsonc: 'json', yaml: 'yaml', yml: 'yaml', toml: 'ini', ini: 'ini',
+    xml: 'xml', html: 'html', htm: 'html', css: 'css', scss: 'scss', less: 'less',
+    markdown: 'markdown', md: 'markdown',
+    kotlin: 'kotlin', kt: 'kotlin', swift: 'swift', dart: 'dart',
+    lua: 'lua', perl: 'perl', r: 'r', scala: 'scala',
+    dockerfile: 'dockerfile', docker: 'dockerfile',
+    plaintext: 'plaintext', text: 'plaintext', txt: 'plaintext',
+    diff: 'diff', graphql: 'graphql', handlebars: 'handlebars', vue: 'html', objectivec: 'objective-c'
+  }
+  function monacoLang(name) {
+    var k = String(name || '').trim().toLowerCase()
+    return MONACO_LANGS[k] || (k ? null : 'plaintext')
+  }
+  // colorize 用 <br/> 分行，textContent 取不到换行；复制时从这里取原文
+  var monacoRawText = new WeakMap()
+  function enhanceCodeBlocks(root) {
+    if (!window.__monacoReady || !root || !root.querySelectorAll) return
+    // 流式渲染中不处理：每帧都重写 innerHTML，等定稿再着色
+    if (state.streaming) return
+    root.querySelectorAll('.code-wrap').forEach(function (wrap) {
+      if (wrap.dataset.monaco) return
+      var pre = wrap.querySelector('pre.code')
+      var codeEl = pre ? pre.querySelector('code') : null
+      if (!codeEl) return
+      var text = codeEl.textContent
+      var lang = monacoLang(pre.getAttribute('data-lang'))
+      if (!lang) return
+      wrap.dataset.monaco = 'pending'
+      monacoRawText.set(wrap, text)
+      try {
+        window.monaco.editor.colorize(text, lang, { theme: 'vs-dark', tabSize: 4 }).then(function (html) {
+          // 异步回填期间 DOM 可能已被重建，节点脱离文档就放弃
+          if (!pre.isConnected) { wrap.removeAttribute('data-monaco'); return }
+          codeEl.innerHTML = html
+          pre.classList.add('monaco-colored')
+          wrap.dataset.monaco = '1'
+        }, function () {
+          wrap.removeAttribute('data-monaco')
+        })
+      } catch (e) {
+        wrap.removeAttribute('data-monaco')
+      }
+    })
+  }
+  window.onMonacoReady = function () {
+    if (messagesEl) enhanceCodeBlocks(messagesEl)
+  }
+
+  /* ---------------- KaTeX 渲染 ----------------
+   * KaTeX 是 defer 脚本，app.js 首屏 boot 时可能还没就绪；
+   * 统一走 renderMath，并在 window load 后补渲染一次首屏。 */
+  var MATH_DELIMS = [
+    { left: '$$', right: '$$', display: true },
+    { left: '\\[', right: '\\]', display: true },
+    { left: '\\(', right: '\\)', display: false },
+    { left: '$', right: '$', display: false }
+  ]
+  function renderMath(root) {
+    if (!window.renderMathInElement || !root) return
+    try { window.renderMathInElement(root, { delimiters: MATH_DELIMS, throwOnError: false }) } catch (e) {}
   }
 
   function copyText(t) {
@@ -965,17 +1042,7 @@
         var contentHtml = renderMessageContent(clean, isThinking)
         content.innerHTML = contentHtml
         // 渲染 KaTeX 数学公式
-        if (window.renderMathInElement) {
-          window.renderMathInElement(content, {
-            delimiters: [
-              { left: '$$', right: '$$', display: true },
-              { left: '\\[', right: '\\]', display: true },
-              { left: '\\(', right: '\\)', display: false },
-              { left: '$', right: '$', display: false }
-            ],
-            throwOnError: false
-          })
-        }
+        renderMath(content)
         scrollToBottom()
       },
       state.ctrl.signal,
@@ -1007,20 +1074,8 @@
         saveAll()
         renderMessages()
         // 流式结束后再次渲染 KaTeX，确保所有公式都被正确处理
-        if (window.renderMathInElement) {
-          var content = node.querySelector('.content')
-          if (content) {
-            window.renderMathInElement(content, {
-              delimiters: [
-                { left: '$$', right: '$$', display: true },
-                { left: '\\[', right: '\\]', display: true },
-                { left: '\\(', right: '\\)', display: false },
-                { left: '$', right: '$', display: false }
-              ],
-              throwOnError: false
-            })
-          }
-        }
+        var content = node.querySelector('.content')
+        renderMath(content)
         // 自动发送排队中的下一条消息
         if (state.sendQueue.length > 0) {
           var nextText = state.sendQueue.shift()
@@ -1432,4 +1487,6 @@
   }
 
   boot()
+  // KaTeX 为 defer 加载，首屏 boot 时可能未就绪：load 后补渲染一次
+  window.addEventListener('load', function () { renderMath(messagesEl) })
 })()

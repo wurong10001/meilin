@@ -119,6 +119,40 @@
     while (i < n) {
       var c = s.charAt(i);
 
+      /* --- 数学公式定界符：$...$ / $$...$$ / \(...\) / \[...\] 原样保留交给 KaTeX --- */
+      if (c === '$') {
+        var mathEnd = -1;
+        if (s.charAt(i + 1) === '$') {
+          var k2 = s.indexOf('$$', i + 2);
+          while (k2 > 0 && s.charAt(k2 - 1) === '\\') k2 = s.indexOf('$$', k2 + 2);
+          if (k2 >= i + 2) mathEnd = k2 + 2;
+        } else {
+          var k = i + 1;
+          while (k < n) {
+            if (s.charAt(k) === '\\' && k + 1 < n) { k += 2; continue; }
+            if (s.charAt(k) === '$' && k > i + 1 && s.charAt(k - 1) !== ' ' && s.charAt(k - 1) !== '\n') { mathEnd = k + 1; break; }
+            if (s.charAt(k) === '\n' && s.charAt(k + 1) === '\n') break;
+            k++;
+          }
+        }
+        if (mathEnd > i) {
+          flushPlain(i);
+          out.push(escapeHtml(s.slice(i, mathEnd)));
+          i = mathEnd; plainStart = i;
+          continue;
+        }
+      }
+      if (c === '\\' && (s.charAt(i + 1) === '(' || s.charAt(i + 1) === '[')) {
+        var closeTok = s.charAt(i + 1) === '(' ? '\\)' : '\\]';
+        var e2 = s.indexOf(closeTok, i + 2);
+        if (e2 > i) {
+          flushPlain(i);
+          out.push(escapeHtml(s.slice(i, e2 + 2)));
+          i = e2 + 2; plainStart = i;
+          continue;
+        }
+      }
+
       /* --- 反斜杠转义 --- */
       if (c === '\\' && i + 1 < n && '\\`*_{}[]()#+-.!|~<>'.indexOf(s.charAt(i + 1)) >= 0) {
         flushPlain(i);
@@ -756,9 +790,10 @@
     var rawName = String(lang || '').trim().toLowerCase();
     var shown = rawName || 'text';
     var body = highlight(text, shown);
-    return '<div class="code-head"><span class="lang">' + escapeHtml(shown) + '</span>' +
+    return '<div class="code-wrap">' +
+      '<div class="code-head"><span class="lang">' + escapeHtml(shown) + '</span>' +
       '<button class="copy" type="button" data-copy>复制</button></div>' +
-      '<pre class="code" data-lang="' + escapeHtml(shown) + '"><code>' + body + '</code></pre>';
+      '<pre class="code" data-lang="' + escapeHtml(shown) + '"><code>' + body + '</code></pre></div>';
   }
 
   /** 当前行是否开启一个新的块（用于段落/列表的边界判断） */

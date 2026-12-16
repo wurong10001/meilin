@@ -9,6 +9,8 @@
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.css" />
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/katex.min.js"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.9/dist/contrib/auto-render.min.js"></script>
+    <!-- Monaco Editor：代码块只读渲染（CDN 失败时自动降级为内置高亮） -->
+    <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/editor/editor.main.css" />
   </head>
   <body>
     <div id="app">
@@ -183,6 +185,37 @@
     <div id="toast" class="toast"></div>
 
     <script src="/markdown.js"></script>
+    <script>
+      // Monaco AMD 加载：就绪后 app.js 通过 window.__monacoReady 感知；失败则保持内置高亮
+      window.__monacoFailed = false;
+      var MONACO_VS = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs';
+      window.MonacoEnvironment = {
+        // CDN 跨域，worker 需经 Blob 中转才能拿到同源 URL
+        getWorker: function (workerId, label) {
+          var code = 'self.MonacoEnvironment={baseUrl:"' + MONACO_VS + '/"};importScripts("' + MONACO_VS + '/base/worker/workerMain.js");';
+          var blob = new Blob([code], { type: 'text/javascript' });
+          var url = URL.createObjectURL(blob);
+          var w = new Worker(url);
+          URL.revokeObjectURL(url);
+          return w;
+        }
+      };
+      (function () {
+        var s = document.createElement('script');
+        s.src = MONACO_VS + '/loader.js';
+        s.onload = function () {
+          try {
+            require.config({ paths: { vs: MONACO_VS } });
+            require(['vs/editor/editor.main'], function () {
+              window.__monacoReady = true;
+              if (window.onMonacoReady) window.onMonacoReady();
+            }, function () { window.__monacoFailed = true; });
+          } catch (e) { window.__monacoFailed = true; }
+        };
+        s.onerror = function () { window.__monacoFailed = true; };
+        document.head.appendChild(s);
+      })();
+    </script>
     <script src="/app.js"></script>
   </body>
 </html>
