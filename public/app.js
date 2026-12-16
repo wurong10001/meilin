@@ -869,6 +869,7 @@
       sel.value = modelValue(state.active)
       saveAll()
     }
+    renderModelPickerOptions()
   }
 
   function modelValue(a) {
@@ -898,25 +899,20 @@
     if (!slider || !label) return
 
     var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
-    var currentVal = parseInt(slider.value, 10)
-
-    // 如果当前值不在新列表中，重置到列表中第一个
-    if (effortList.indexOf(Object.keys(labels)[currentVal]) < 0) {
-      slider.value = 0
-      currentVal = 0
-    }
-
-    // 重新映射滑动条索引到实际等级
-    var currentEffort = effortList[currentVal] || effortList[0]
+    var currentEffort = state.settings.thinkingEffort || 'medium'
+    var currentVal = effortList.indexOf(currentEffort)
+    if (currentVal < 0) currentVal = 0
+    currentEffort = effortList[currentVal] || 'medium'
     slider.max = effortList.length - 1
+    slider.value = currentVal
     label.textContent = labels[currentEffort] || currentEffort
 
     // 保存当前选择
     state.settings.thinkingEffort = currentEffort
     saveAll()
-    // 输入框上方气泡按钮同步
+    // 输入区选择器同步
     syncEffortChip()
-    renderEffortTicks()
+    renderEffortSlider()
   }
 
   /** 获取当前滑动条对应的 thinking_effort 值 */
@@ -930,31 +926,70 @@
   }
 
   var EFFORT_LABELS = { off: '关闭', low: '低', medium: '中等', high: '高' }
+  var effortAnimationTimer = null
 
-  /** 同步输入框上方那个气泡按钮的文案（🧠 中等 / 🧠 关闭 …） */
+  /** 同步模型与思考强度选择器的当前值 */
   function syncEffortChip() {
     var chip = $('effort-chip-label')
-    if (!chip) return
+    var model = $('model-picker-label')
     var effort = getCurrentThinkingEffort()
-    chip.textContent = EFFORT_LABELS[effort] || effort
+    if (chip) chip.textContent = EFFORT_LABELS[effort] || effort
+    if (model) model.textContent = state.active && state.active.model ? state.active.model : '选择模型'
+    if ($('effort-chip')) {
+      $('effort-chip').setAttribute('aria-label', '当前模型 ' + (model ? model.textContent : '') + '，思考强度 ' + (EFFORT_LABELS[effort] || effort))
+    }
   }
 
-  /** 弹层里的档位刻度：按当前模型支持的等级画点 */
-  function renderEffortTicks() {
-    var box = $('effort-ticks')
-    if (!box) return
-    var effortList = getModelThinkingEffort(state.active)
-    box.innerHTML = effortList
-      .map(function (e) {
-        return '<span class="effort-tick' + (e === state.settings.thinkingEffort ? ' on' : '') + '"></span>'
+  function renderModelPickerOptions() {
+    var list = $('model-options-list')
+    var select = $('model-select')
+    if (!list || !select) return
+    var html = ''
+    Array.prototype.forEach.call(select.children, function (group) {
+      if (group.tagName !== 'OPTGROUP') return
+      html += '<div class="model-option-group"><div class="model-option-group-label">' + esc(group.label) + '</div>'
+      Array.prototype.forEach.call(group.children, function (option) {
+        html += '<button type="button" class="picker-option model-option' + (option.selected ? ' selected' : '') + '" data-model-value="' + esc(option.value) + '"' +
+          (option.selected ? ' aria-current="true"' : '') + '><span>' + esc(option.textContent) + '</span>' +
+          (option.selected ? '<span class="picker-check" aria-hidden="true">✓</span>' : '') + '</button>'
       })
-      .join('')
+      html += '</div>'
+    })
+    list.innerHTML = html || '<div class="picker-empty">暂无可用模型</div>'
+  }
+
+  /** 同步思考强度滑条、刻度和当前档位 */
+  function renderEffortSlider() {
+    var box = $('effort-ticks')
+    var slider = $('s-thinking')
+    var label = $('s-thinking-label')
+    if (!box || !slider || !label) return
+    var effortList = getModelThinkingEffort(state.active)
+    var current = getCurrentThinkingEffort()
+    var currentIndex = effortList.indexOf(current)
+    if (currentIndex < 0) currentIndex = 0
+    slider.max = Math.max(0, effortList.length - 1)
+    slider.value = currentIndex
+    label.textContent = EFFORT_LABELS[effortList[currentIndex]] || effortList[currentIndex]
+    slider.setAttribute('aria-valuetext', label.textContent)
+    slider.style.setProperty('--effort-progress', (effortList.length > 1 ? currentIndex / (effortList.length - 1) * 100 : 0) + '%')
+    box.style.gridTemplateColumns = 'repeat(' + effortList.length + ', minmax(0, 1fr))'
+    box.innerHTML = effortList.map(function (effort, index) {
+      var selected = index === currentIndex
+      return '<button type="button" class="effort-tick' + (selected ? ' on' : '') + '" data-effort-index="' + index + '"' +
+        (selected ? ' aria-current="true"' : '') + '><span class="effort-tick-dot"></span><span class="effort-tick-label">' +
+        esc(EFFORT_LABELS[effort] || effort) + '</span></button>'
+    }).join('')
+    box.setAttribute('role', 'group')
+    box.setAttribute('aria-label', '思考强度刻度')
   }
 
   function openEffortPopover() {
     var pop = $('effort-popover')
     if (!pop) return
-    renderEffortTicks()
+    pop.classList.remove('is-closing')
+    renderModelPickerOptions()
+    renderEffortSlider()
     pop.hidden = false
     var chip = $('effort-chip')
     if (chip) chip.setAttribute('aria-expanded', 'true')
@@ -963,9 +998,15 @@
   function closeEffortPopover() {
     var pop = $('effort-popover')
     if (!pop) return
-    pop.hidden = true
+    if (pop.hidden || pop.classList.contains('is-closing')) return
+    pop.classList.add('is-closing')
     var chip = $('effort-chip')
     if (chip) chip.setAttribute('aria-expanded', 'false')
+    setTimeout(function () {
+      if (chip && chip.getAttribute('aria-expanded') === 'true') return
+      pop.hidden = true
+      pop.classList.remove('is-closing')
+    }, 120)
   }
 
   async function refreshFreeModels() {
@@ -1784,33 +1825,54 @@
     }
     $('p-fetch').onclick = fetchProviderModels
 
-    // 思考强度滑动条变化事件（滑条已移入输入框上方的弹层）
+    // 思考强度滑动条变化事件
     var thinkingSlider = $('s-thinking')
     if (thinkingSlider) {
       thinkingSlider.addEventListener('input', function () {
         var effortList = getModelThinkingEffort(state.active)
         var idx = parseInt(this.value, 10)
         var effort = effortList[idx] || effortList[0] || 'medium'
+        if (state.settings.thinkingEffort !== effort) {
+          var effortLabel = $('s-thinking-label')
+          effortLabel.classList.remove('is-changing')
+          void effortLabel.offsetWidth
+          effortLabel.classList.add('is-changing')
+          clearTimeout(effortAnimationTimer)
+          effortAnimationTimer = setTimeout(function () { effortLabel.classList.remove('is-changing') }, 260)
+        }
         state.settings.thinkingEffort = effort
         saveAll()
         $('s-thinking-label').textContent = EFFORT_LABELS[effort] || effort
         syncEffortChip()
-        renderEffortTicks()
+        renderEffortSlider()
       })
     }
 
-    // 气泡按钮：点开/收起思考强度弹层
+    // 模型选择器：点开/收起统一菜单
     var effortChip = $('effort-chip')
     if (effortChip) {
       effortChip.onclick = function (e) {
         e.stopPropagation()
         var pop = $('effort-popover')
         if (!pop) return
-        if (pop.hidden) openEffortPopover()
+        if (pop.hidden || pop.classList.contains('is-closing')) openEffortPopover()
         else closeEffortPopover()
       }
     }
-    if ($('effort-popover-close')) $('effort-popover-close').onclick = closeEffortPopover
+    $('model-options-list').addEventListener('click', function (e) {
+      var option = e.target.closest && e.target.closest('[data-model-value]')
+      if (!option) return
+      var select = $('model-select')
+      select.value = option.getAttribute('data-model-value')
+      select.dispatchEvent(new Event('change', { bubbles: true }))
+      closeEffortPopover()
+    })
+    $('effort-ticks').addEventListener('click', function (e) {
+      var option = e.target.closest && e.target.closest('[data-effort-index]')
+      if (!option) return
+      thinkingSlider.value = option.getAttribute('data-effort-index')
+      thinkingSlider.dispatchEvent(new Event('input', { bubbles: true }))
+    })
     // 点空白处收起弹层
     document.addEventListener('click', function (e) {
       var pop = $('effort-popover')
@@ -1854,6 +1916,7 @@
       // 根据新模型更新思考强度滑动条
       var effortList = getModelThinkingEffort(state.active)
       updateThinkingEffortUI(effortList)
+      renderModelPickerOptions()
     }
 
     document.querySelector('.modal-mask').onclick = function () {
@@ -1894,12 +1957,12 @@
       var currentVal = state.settings.thinkingEffort || effortList[0] || 'medium'
       var idx = effortList.indexOf(currentVal)
       if (idx < 0) idx = 0
-      slider.value = idx
       slider.max = effortList.length - 1
+      slider.value = idx
       label.textContent = EFFORT_LABELS[currentVal] || currentVal
     }
     syncEffortChip()
-    renderEffortTicks()
+    renderEffortSlider()
   }
 
   function boot() {
