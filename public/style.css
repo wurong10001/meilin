@@ -1938,18 +1938,22 @@ pre.code {
 #s-thinking:hover::-moz-range-thumb { transform: scale(1.16); }
 #s-thinking:active::-moz-range-thumb { transform: scale(1.24); }
 .effort-ticks {
-  display: grid;
-  justify-content: stretch;
-  gap: 0;
-  width: 100%;
-  margin: 3px 0 0;
+  position: relative;
+  display: block;
+  width: calc(100% - 17px);
+  height: 32px;
+  margin: 3px auto 0;
 }
 .effort-tick {
+  position: absolute;
+  top: 0;
+  left: 50%;
+  transform: translateX(-50%);
   display: flex;
   flex-direction: column;
   align-items: center;
   gap: 4px;
-  width: 100%;
+  width: max-content;
   height: auto;
   min-width: 0;
   padding: 5px 0 2px;
@@ -1961,7 +1965,7 @@ pre.code {
   line-height: 1.2;
   transition: color 0.18s ease, transform 0.18s var(--ease-out);
 }
-.effort-tick:hover { color: var(--fg); transform: translateY(-1px); }
+.effort-tick:hover { color: var(--fg); transform: translate(-50%, -1px); }
 .effort-tick.on { color: var(--accent); background: transparent; }
 .effort-tick-dot {
   width: 5px;

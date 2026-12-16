@@ -936,10 +936,10 @@
     label.textContent = EFFORT_LABELS[effortList[currentIndex]] || effortList[currentIndex]
     slider.setAttribute('aria-valuetext', label.textContent)
     slider.style.setProperty('--effort-progress', (effortList.length > 1 ? currentIndex / (effortList.length - 1) * 100 : 0) + '%')
-    box.style.gridTemplateColumns = 'repeat(' + effortList.length + ', minmax(0, 1fr))'
     box.innerHTML = effortList.map(function (effort, index) {
       var selected = index === currentIndex
-      return '<button type="button" class="effort-tick' + (selected ? ' on' : '') + '" data-effort-index="' + index + '"' +
+      var position = effortList.length > 1 ? index / (effortList.length - 1) * 100 : 50
+      return '<button type="button" class="effort-tick' + (selected ? ' on' : '') + '" data-effort-index="' + index + '" style="left:' + position + '%"' +
         (selected ? ' aria-current="true"' : '') + '><span class="effort-tick-dot"></span><span class="effort-tick-label">' +
         esc(EFFORT_LABELS[effort] || effort) + '</span></button>'
     }).join('')

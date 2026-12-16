@@ -84,6 +84,8 @@ async function waitFor(fn, ms, label) {
   $('effort-chip').click()
   await waitFor(() => !$('effort-popover').hidden, 1500, '模型选择器打开')
   ck('统一菜单同时展示模型和可拖动思考滑条', !!$('model-options-list').querySelector('[data-model-value]') && $('s-thinking').type === 'range' && !$('s-thinking').hidden)
+  const effortTicks = [...$('effort-ticks').querySelectorAll('[data-effort-index]')]
+  ck('思考级别刻度按滑块档位等距对齐', effortTicks.length === 4 && effortTicks.every((tick, i) => Math.abs(parseFloat(tick.style.left) - i * 100 / 3) < 0.001))
   $('model-options-list').querySelector('[data-model-value$="gpt-4o-mini"]').click()
   await waitFor(() => sel.value.endsWith(':gpt-4o-mini'), 1500, '切换菜单模型')
   ck('菜单模型选项更新当前模型', JSON.parse(w.localStorage.getItem('activeModel')).model === 'gpt-4o-mini')
