@@ -230,6 +230,9 @@
   /** 清洗消息内容：把模型控制标记规范化为标准 <thinking> 标签 */
   function sanitizeContent(text) {
     var t = String(text == null ? '' : text)
+    // 变体归一化：部分回复以「@@Thinking Process:」开头代替 <|analysis|>，
+    // 统一转成 <|analysis|> 走下面的思考链切分
+    t = t.replace(/^(\s*)@@\s*Thinking\s*Process\s*:?\s*/i, '$1<|analysis|>')
     // 移除 <ds_safety>...</ds_safety> 标签及其中内容
     t = t.replace(/<ds_safety>[\s\S]*?<\/ds_safety>/g, '')
     t = t.replace(/^\s*(Safe|Unsafe|安全|不安全)\b\s*/i, '')
@@ -253,6 +256,8 @@
     t = t.replace(/<\|[^|]*\|>/g, '')
     t = t.replace(/<\/?assistant\d*>/gi, '')
     t = t.replace(/<\/?(system|user)>/gi, '')
+    // 移除行首残留的 @@ 控制标记
+    t = t.replace(/^@@\s*/gm, '')
     // 移除行首残留控制词
     t = t.replace(/^(?:final|visible|analysis|commentary|internal|reasoning)\s*/i, '')
     // 清理多余空行
