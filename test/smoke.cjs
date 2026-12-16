@@ -116,7 +116,7 @@ $$x = \frac{-b}{2a}$$
 $$\begin{pmatrix} a & b \\ c & d \end{pmatrix}$$
 
 $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
-      const parts = ['好的：\n\n```python\nprint("hi")\n```\n\n' + formulaReply, '']
+      const parts = ['好的：\n\n```python\nif True:\n    print("hi")\n```\n\n' + formulaReply, '']
       const stream = new globalThis.ReadableStream({
         start(c) {
           parts.forEach((t) => c.enqueue(enc.encode('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: t }, finish_reason: null }] }) + '\n\n')))
@@ -140,6 +140,8 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
     doc.querySelectorAll('.msg.assistant .katex-display').length === 3)
   const msgs = [...doc.querySelectorAll('.msg .content')].map((n) => n.textContent)
   ck('提供商流式回复渲染', msgs.some((t) => t.indexOf('print("hi")') >= 0))
+  ck('代码块默认文本为白色', w.getComputedStyle(doc.querySelector('.msg.assistant pre.code')).color === 'rgb(255, 255, 255)')
+  ck('代码语法颜色保持内置高亮', !!doc.querySelector('.msg.assistant .tok-kw') && !doc.querySelector('.msg.assistant pre.code').classList.contains('monaco-colored'))
   ck('请求体带 thinking_effort', capturedBody && typeof capturedBody.thinking_effort === 'string')
   ck('代码块有保存按钮', !!doc.querySelector('.save-code'))
   ck('助手消息有存文件按钮', !!doc.querySelector('[data-savefile]'))
