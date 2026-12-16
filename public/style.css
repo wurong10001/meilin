@@ -784,19 +784,14 @@ button:disabled { cursor: not-allowed; }
 
 /* 空状态：更清晰的品牌中心和卡片层级。 */
 .empty::before {
-  content: "M";
-  display: grid;
-  place-items: center;
-  width: 48px;
-  height: 48px;
-  margin: 0 auto 20px;
-  border-radius: 15px;
-  color: #fff;
-  background: linear-gradient(135deg, #668cff, #8257e5 62%, #a85bc5);
-  box-shadow: 0 10px 28px color-mix(in srgb, #7259df 24%, transparent), inset 0 1px 0 rgba(255,255,255,0.28);
-  font-size: 23px;
-  font-weight: 750;
-  letter-spacing: -0.04em;
+  content: "Meilin";
+  display: block;
+  width: fit-content;
+  margin: 0 auto 14px;
+  color: var(--accent);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
   animation: brand-in 0.5s var(--ease-out) both;
 }
 .empty h1 { animation: message-in 0.4s 0.05s var(--ease-out) both; }
@@ -814,8 +809,8 @@ button:disabled { cursor: not-allowed; }
 .sugg:hover::after { color: var(--accent); transform: translate(2px, -2px); }
 .sugg:active { transform: translateY(0) scale(0.99); }
 @keyframes brand-in {
-  from { opacity: 0; transform: translateY(8px) scale(0.88) rotate(-5deg); }
-  to { opacity: 1; transform: translateY(0) scale(1) rotate(0); }
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 /* 输入区：聚焦光晕、发送按钮反馈和更轻的背景过渡。 */
@@ -925,22 +920,10 @@ button:disabled { cursor: not-allowed; }
 .sidebar-brand {
   display: flex;
   align-items: center;
-  gap: 9px;
   min-width: 0;
   font-size: 16px;
   font-weight: 650;
   letter-spacing: -0.02em;
-}
-.sidebar-logo {
-  display: grid;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 8px;
-  color: var(--bg-elevated);
-  background: var(--fg);
-  font-size: 14px;
-  font-weight: 750;
 }
 .sidebar-actions { padding: 0 12px 8px; }
 .sidebar-actions .btn-new { width: 100%; justify-content: flex-start; padding-left: 12px; }

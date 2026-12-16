@@ -35,6 +35,7 @@ async function waitFor(fn, ms, label) {
   // ---------- 1. 新布局结构 ----------
   await waitFor(() => $('chat-title') && doc.querySelectorAll('.chat-item').length > 0, 12000, 'boot 完成')
   ck('顶栏对话标题存在', $('chat-title').textContent.length > 0)
+  ck('侧栏品牌使用 Meilin 文本而非 M 图标', doc.querySelector('.sidebar-brand').textContent.trim() === 'Meilin' && !doc.querySelector('.sidebar-logo'))
   ck('模型下拉在输入卡片 chip 内', !!doc.querySelector('.model-chip #model-select'))
   ck('模型与思考强度由同一选择器控制', !!doc.querySelector('.model-chip #effort-chip'))
   ck('发送按钮在卡片底行', !!doc.querySelector('.composer-row #btn-action'))
