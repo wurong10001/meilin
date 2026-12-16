@@ -165,9 +165,11 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   await waitFor(() => !$('library-modal').hidden, 2000, '资料库打开')
   ck('资料库列表渲染', doc.querySelectorAll('#lib-list .lib-item').length === w.Library.count())
   ck('每行有下载按钮', !!doc.querySelector('#lib-list .lib-dl'))
+  ck('资料库文件类型与下载图标使用 SVG', !!doc.querySelector('#lib-list .lib-ico svg') && !!doc.querySelector('#lib-list .lib-dl svg'))
   // 文件菜单：重命名
   doc.querySelector('#lib-list .lib-more').click()
   ck('文件菜单三项', !$('ctx-menu').hidden && $('ctx-menu').querySelectorAll('button').length === 3)
+  ck('文件菜单操作图标使用 SVG', [...$('ctx-menu').querySelectorAll('button')].every((b) => !!b.querySelector('svg')))
   $('ctx-menu').hidden = true
   $('library-close').click()
 
@@ -176,8 +178,10 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   await waitFor(() => !$('ctx-menu').hidden, 1500, '会话菜单打开')
   const menuLabels = [...$('ctx-menu').querySelectorAll('button')].map((b) => b.textContent)
   ck('菜单含置顶/重命名/删除', menuLabels.length === 3 && /置顶/.test(menuLabels[0]) && /重命名/.test(menuLabels[1]) && /删除/.test(menuLabels[2]))
+  ck('会话菜单操作图标使用 SVG', [...$('ctx-menu').querySelectorAll('button')].every((b) => !!b.querySelector('svg')))
   $('ctx-menu').querySelector('button').click() // 置顶
   await waitFor(() => !!doc.querySelector('.chat-item .pin'), 2000, '置顶图标出现')
+  ck('置顶标记使用 SVG', !!doc.querySelector('.chat-item .pin svg'))
   ck('置顶写入存储', JSON.parse(w.localStorage.getItem('chats')).some((c) => c.pinned))
   $('chat-title-btn').click()
   await waitFor(() => !$('rename-modal').hidden, 1500, '重命名弹窗')
@@ -190,6 +194,7 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   $('plugins-btn').click()
   await waitFor(() => !$('plugins-modal').hidden, 2000, '插件面板打开')
   ck('插件列表渲染', doc.querySelectorAll('#plugin-list .lib-item').length >= 1)
+  ck('插件类型图标使用 SVG', !!doc.querySelector('#plugin-list .lib-ico svg'))
   ck('插件启停开关', !!doc.querySelector('[data-ptoggle]'))
   // 安装一个会报错的插件应被拒绝且不落盘
   const pc = w.Plugins.count()

@@ -48,6 +48,25 @@
   var messagesEl = $('messages')
   var inputEl = $('input')
 
+  var SVG_ICONS = {
+    pin: '<path d="m16 3 5 5-4 1-4 4 1 5-2 2-3-6-6-3 2-2 5 1 4-4z"/><path d="m9 15-5 5"/>',
+    edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
+    trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="m19 6-1 14H6L5 6"/><path d="M10 11v5M14 11v5"/>',
+    download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/>',
+    eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+    warning: '<path d="m10.3 3.9-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3.1l-8-14a2 2 0 0 0-3.4 0Z"/><path d="M12 9v4M12 17h.01"/>',
+    code: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4M10 9l-2 2 2 2M14 9l2 2-2 2"/>',
+    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13l-2 2 2 2M15 13l2 2-2 2"/>',
+    text: '<path d="M4 6V4h16v2M12 4v16M8 20h8"/>',
+    puzzle: '<path d="M19 13h-2a2 2 0 1 0-2-2V9a2 2 0 0 0-2-2h-2V5a2 2 0 1 0-4 0v2H5a2 2 0 0 0-2 2v2h2a2 2 0 1 1 0 4H3v2a2 2 0 0 0 2 2h2v-2a2 2 0 1 1 4 0v2h2a2 2 0 0 0 2-2v-2h2a2 2 0 1 0 2-2Z"/>',
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'
+  }
+  function svgIcon(name, className) {
+    var paths = SVG_ICONS[name]
+    if (!paths) return ''
+    return '<svg class="' + esc(className || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths + '</svg>'
+  }
+
   function uid() {
     return 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
   }
@@ -146,7 +165,7 @@
     chats.forEach(function (c) {
       html +=
         '<div class="chat-item' + (c.id === state.activeId ? ' active' : '') + '" data-id="' + c.id + '">' +
-        (c.pinned ? '<span class="pin" title="已置顶">📌</span>' : '') +
+        (c.pinned ? '<span class="pin" title="已置顶">' + svgIcon('pin', 'pin-icon') + '</span>' : '') +
         '<span class="t">' + esc(c.title) + '</span>' +
         '<button class="more" data-more="' + c.id + '" title="更多操作" aria-label="更多操作">⋯</button>' +
         '</div>'
@@ -177,7 +196,7 @@
     var c = state.chats.filter(function (x) { return x.id === id })[0]
     if (!c) return
     showCtxMenu(anchor, [
-      { label: c.pinned ? '取消置顶' : '📌 置顶', fn: function () {
+      { icon: c.pinned ? null : 'pin', label: c.pinned ? '取消置顶' : '置顶', fn: function () {
           c.pinned = !c.pinned
           // 置顶的排到分组头部
           state.chats = state.chats.filter(function (x) { return x.id !== id })
@@ -185,12 +204,12 @@
           state.chats.splice(c.pinned ? 0 : countPinned(), 0, c)
           saveAll(); renderSidebar()
         } },
-      { label: '✏️ 重命名', fn: function () {
+      { icon: 'edit', label: '重命名', fn: function () {
           promptRename('重命名对话', c.title, function (v) {
             c.title = v; c.at = Date.now(); saveAll(); renderSidebar(); renderMessages()
           })
         } },
-      { label: '🗑️ 删除', danger: true, fn: function () {
+      { icon: 'trash', label: '删除', danger: true, fn: function () {
           ;(async () => { if (await confirmDialog('删除这个对话？')) deleteChat(id) })()
         } }
     ])
@@ -211,7 +230,8 @@
   function showCtxMenu(anchor, items) {
     var menu = $('ctx-menu')
     menu.innerHTML = items.map(function (it, i) {
-      return '<button role="menuitem" data-i="' + i + '"' + (it.danger ? ' class="danger"' : '') + '>' + esc(it.label) + '</button>'
+      return '<button role="menuitem" data-i="' + i + '"' + (it.danger ? ' class="danger"' : '') + '>' +
+        (it.icon ? svgIcon(it.icon, 'ctx-menu-icon') : '') + '<span>' + esc(it.label) + '</span></button>'
     }).join('')
     menu.hidden = false
     var r = anchor.getBoundingClientRect()
@@ -499,6 +519,10 @@
       var clean = sanitizeContent(m.content)
       // 助手消息处理思考链；所有消息的文本都经过安全 Markdown 渲染。
       var contentHtml = m.role === 'user' ? MD.render(clean) : renderMessageContent(clean, false)
+      if (m.error) {
+        contentHtml = '<div class="message-error-content"><span class="message-error-icon" title="请求失败">' +
+          svgIcon('warning') + '</span><div>' + contentHtml + '</div></div>'
+      }
       // 组装消息操作按钮（含信息按钮）
       var actions = '<div class="msg-actions">'
       actions += '<button class="msg-info-btn" data-info="' + i + '" title="消息信息">ⓘ</button>'
@@ -1236,7 +1260,8 @@
         if (e && e.name === 'AbortError') {
           if (!msg.content) msg.content = '（已停止）'
         } else {
-          msg.content = '⚠ ' + (e && e.message ? e.message : String(e))
+          msg.error = true
+          msg.content = '请求失败：' + (e && e.message ? e.message : String(e))
         }
       })
       .finally(function () {
@@ -1519,7 +1544,11 @@
         ? d.toLocaleDateString([], { month: 'numeric', day: 'numeric' })
         : d.toLocaleDateString())
   }
-  var KIND_ICON = { code: '\u{1F4BB}', markdown: '\u{1F4C4}', text: '\u{1F524}' }
+  var KIND_ICON = {
+    code: svgIcon('code', 'lib-icon-svg'),
+    markdown: svgIcon('file', 'lib-icon-svg'),
+    text: svgIcon('text', 'lib-icon-svg')
+  }
 
   function updateEntryCounts() {
     var lc = $('library-count'), pc = $('plugins-count')
@@ -1552,7 +1581,7 @@
         '<span class="lib-ico">' + (KIND_ICON[f.kind] || KIND_ICON.text) + '</span>' +
         '<span class="lib-meta"><span class="lib-name">' + esc(f.name) + '</span>' +
         '<span class="lib-sub">' + esc(f.chatTitle || '手动') + ' · ' + fmtSize(f.size) + ' · ' + fmtDate(f.at) + (f.auto ? '' : ' · 手动') + '</span></span>' +
-        '<button class="lib-dl" data-dl="' + f.id + '" title="下载文件" aria-label="下载">\u2B07</button>' +
+        '<button class="lib-dl" data-dl="' + f.id + '" title="下载文件" aria-label="下载">' + svgIcon('download') + '</button>' +
         '<button class="lib-more" data-fmore="' + f.id + '" title="更多" aria-label="更多操作">⋯</button>' +
         '</div>'
     }).join('')
@@ -1573,12 +1602,12 @@
         e.stopPropagation()
         var id = b.getAttribute('data-fmore')
         showCtxMenu(b, [
-          { label: '\u2B07 下载', fn: function () { Library.download(id) && toast('已开始下载') } },
-          { label: '✏️ 重命名', fn: function () {
+          { icon: 'download', label: '下载', fn: function () { Library.download(id) && toast('已开始下载') } },
+          { icon: 'edit', label: '重命名', fn: function () {
               var f = Library.get(id)
               if (f) promptRename('重命名文件', f.name, function (v) { Library.rename(id, v); renderLibraryList() })
             } },
-          { label: '🗑️ 删除', danger: true, fn: function () {
+          { icon: 'trash', label: '删除', danger: true, fn: function () {
               ;(async () => { if (await confirmDialog('删除这个文件？')) { Library.remove(id); renderLibraryList(); updateEntryCounts() } })()
             } }
         ])
@@ -1624,7 +1653,7 @@
     }
     list.innerHTML = items.map(function (p) {
       return '<div class="lib-item plug" data-pid="' + p.id + '">' +
-        '<span class="lib-ico">' + (p.enabled ? '\u{1F9E9}' : '\u23F8') + '</span>' +
+        '<span class="lib-ico">' + svgIcon(p.enabled ? 'puzzle' : 'pause', 'lib-icon-svg') + '</span>' +
         '<span class="lib-meta"><span class="lib-name">' + esc(p.name) + '</span>' +
         '<span class="lib-sub">' + esc(p.desc || '无描述') + '</span></span>' +
         '<label class="switch" title="' + (p.enabled ? '停用' : '启用') + '"><input type="checkbox" data-ptoggle="' + p.id + '"' + (p.enabled ? ' checked' : '') + '><span class="sw-track"></span></label>' +
@@ -1643,14 +1672,14 @@
         var id = b.getAttribute('data-pmore')
         var p = Plugins.list().filter(function (x) { return x.id === id })[0]
         showCtxMenu(b, [
-          { label: '👁 查看代码', fn: function () {
+          { icon: 'eye', label: '查看代码', fn: function () {
               // 用预览弹窗展示源码
               previewId = null
               $('file-title').textContent = '插件源码：' + (p ? p.name : '')
               $('file-view').textContent = p ? p.code : ''
               $('file-modal').hidden = false
             } },
-          { label: '🗑️ 卸载', danger: true, fn: function () {
+          { icon: 'trash', label: '卸载', danger: true, fn: function () {
               ;(async () => { if (await confirmDialog('卸载这个插件？')) { Plugins.uninstall(id); renderPluginList(); updateEntryCounts(); renderMessages() } })()
             } }
         ])

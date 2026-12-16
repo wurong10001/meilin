@@ -1600,7 +1600,8 @@ pre.code {
   padding: 10px 10px 4px; font-size: 12px; font-weight: 650;
   color: var(--muted); letter-spacing: 0.02em;
 }
-.chat-item .pin { flex: none; font-size: 11px; line-height: 1; }
+.chat-item .pin { display: grid; flex: none; place-items: center; }
+.chat-item .pin-icon { width: 13px; height: 13px; color: var(--accent); }
 .chat-item .more {
   display: none; flex: none;
   color: var(--muted); padding: 2px 8px; border-radius: 6px; font-size: 15px;
@@ -1673,13 +1674,16 @@ pre.code {
 }
 .ctx-menu[hidden] { display: none; }
 .ctx-menu button {
-  display: block; width: 100%; text-align: left;
+  display: flex; align-items: center; gap: 9px;
+  width: 100%; text-align: left;
   padding: 9px 12px; border-radius: 8px;
   font-size: 13.5px; color: var(--fg);
 }
+.ctx-menu-icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .ctx-menu button:hover { background: var(--bg-hover); }
 .ctx-menu button.danger { color: var(--danger); }
 .ctx-menu button.danger:hover { background: var(--danger-soft); }
+.ctx-menu button.danger .ctx-menu-icon { color: currentColor; }
 
 /* ---------- 资料库 / 插件面板 ---------- */
 .lib-body { width: min(94vw, 620px); }
@@ -1701,7 +1705,8 @@ pre.code {
   padding: 10px 10px; border-radius: 12px; cursor: pointer;
 }
 .lib-item:hover { background: var(--bg-hover); }
-.lib-ico { flex: none; font-size: 17px; width: 24px; text-align: center; }
+.lib-ico { display: grid; place-items: center; flex: none; width: 24px; color: var(--muted); }
+.lib-icon-svg { width: 19px; height: 19px; }
 .lib-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .lib-name { font-size: 14px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lib-sub { font-size: 11.5px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1710,9 +1715,17 @@ pre.code {
   width: 32px; height: 32px; border-radius: 8px;
   color: var(--muted); font-size: 15px;
 }
+.lib-dl svg { width: 16px; height: 16px; }
 .lib-dl:hover, .lib-more:hover { background: var(--bg-soft); color: var(--fg); }
 .lib-item .lib-dl { opacity: 0; }
 .lib-item:hover .lib-dl { opacity: 1; }
+.message-error-content { display: flex; align-items: flex-start; gap: 6px; }
+.message-error-content > div { flex: 1; min-width: 0; }
+.message-error-icon {
+  display: inline-flex; flex: none; width: 16px; height: 16px;
+  margin-top: 2px; color: var(--danger);
+}
+.message-error-icon svg { width: 100%; height: 100%; }
 
 .file-body { width: min(96vw, 760px); }
 .file-view {
