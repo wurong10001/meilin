@@ -203,6 +203,18 @@
     })
   }
 
+  /** 显示消息详细信息弹窗 */
+  function showMessageInfo(text) {
+    var modal = $('info-modal')
+    var contentEl = $('info-content')
+    contentEl.textContent = text
+    modal.hidden = false
+  }
+
+  function closeMessageInfo() {
+    $('info-modal').hidden = true
+  }
+
   function openSidebarMobile() {
     $('sidebar').classList.add('open')
     $('sidebar-backdrop').setAttribute('aria-hidden', 'false')
@@ -215,8 +227,22 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   }
 
+  /** 清洗消息内容：移除系统注入的安全标注等内部数据 */
+  function sanitizeContent(text) {
+    var t = String(text == null ? '' : text)
+    // 移除 <ds_safety>...</ds_safety> 标签及其中内容
+    t = t.replace(/<ds_safety>[\s\S]*?<\/ds_safety>/g, '')
+    // 移除标签后紧跟的 Safe/Unsafe 等判定词（独立成行或在开头）
+    t = t.replace(/^\s*(Safe|Unsafe|安全|不安全)\b\s*/i, '')
+    // 也处理出现在换行后的 Safe 判定词
+    t = t.replace(/\n\s*(Safe|Unsafe|安全|不安全)\b\s*/gi, '\n')
+    // 清理多余空行
+    t = t.replace(/\n{3,}/g, '\n\n').trim()
+    return t
+  }
+
   function md(text) {
-    try { return window.MD.render(text) } catch (e) { return '<pre>' + esc(text) + '</pre>' }
+    try { return window.MD.render(sanitizeContent(text)) } catch (e) { return '<pre>' + esc(text) + '</pre>' }
   }
 
   /** 渲染思考链：检测 <thinking>...</thinking> 标签
@@ -311,19 +337,25 @@
     var html = '<div class="messages-inner">'
     c.messages.forEach(function (m, i) {
       var isAssistant = m.role === 'assistant'
-      var contentHtml = m.role === 'user' ? esc(m.content) : md(m.content)
+      var clean = sanitizeContent(m.content)
+      var contentHtml = m.role === 'user' ? esc(clean) : md(clean)
       // 处理思考链：<thinking>...</thinking> 标签
       if (isAssistant) {
         contentHtml = renderThinking(contentHtml)
       }
+      // 组装消息操作按钮（含信息按钮）
+      var actions = '<div class="msg-actions">'
+      actions += '<button class="msg-info-btn" data-info="' + i + '" title="消息信息">ⓘ</button>'
+      if (isAssistant && !state.streaming && i === c.messages.length - 1) {
+        actions += '<button data-regen="1">重新生成</button>'
+      }
+      actions += '<button data-copymsg="' + i + '">复制</button></div>'
       html +=
         '<div class="msg ' + m.role + '">' +
         '<div class="avatar">' + (m.role === 'user' ? '我' : 'AI') + '</div>' +
         '<div class="body"><div class="role">' + (m.role === 'user' ? '我' : 'Meilin') + '</div>' +
-        '<div class="content">' + contentHtml + '</div>'
-      if (m.role === 'assistant' && !state.streaming && i === c.messages.length - 1) {
-        html += '<div class="msg-actions"><button data-regen="1">重新生成</button><button data-copymsg="' + i + '">复制</button></div>'
-      }
+        '<div class="content">' + contentHtml + '</div>' +
+        actions
       html += '</div></div>'
     })
     html += '</div>'
@@ -345,6 +377,33 @@
   }
 
   function bindMessageActions() {
+    // 信息按钮：显示消息详细信息
+    messagesEl.querySelectorAll('[data-info]').forEach(function (b) {
+      b.onclick = function () {
+        var idx = +b.getAttribute('data-info')
+        var m = activeChat().messages[idx]
+        if (!m) return
+        var lines = []
+        lines.push('角色：' + (m.role === 'user' ? '用户' : '助手'))
+        if (m.at) {
+          lines.push('时间：' + new Date(m.at).toLocaleString())
+        }
+        if (m.role === 'assistant') {
+          if (m.model) lines.push('模型：' + m.model)
+          if (m.effort) lines.push('思考强度：' + m.effort)
+          if (m.usage) {
+            var u = m.usage
+            if (u.prompt_tokens != null) lines.push('输入 Token：' + u.prompt_tokens)
+            if (u.completion_tokens != null) lines.push('输出 Token：' + u.completion_tokens)
+            if (u.total_tokens != null) lines.push('总 Token：' + u.total_tokens)
+          }
+        }
+        var clean = sanitizeContent(m.content)
+        lines.push('字符数：' + (clean ? clean.length : 0))
+        if (m.reason) lines.push('结束原因：' + m.reason)
+        showMessageInfo(lines.join('\n'))
+      }
+    })
     messagesEl.querySelectorAll('[data-regen]').forEach(function (b) {
       b.onclick = function () {
         var c = activeChat()
@@ -575,7 +634,7 @@
   }
 
   /** 按当前选中模型发请求 */
-  function requestChat(messages, onDelta, signal) {
+  function requestChat(messages, onDelta, signal, onUsage) {
     var a = state.active
     var temperature = typeof state.settings.temperature === 'number' ? state.settings.temperature : 0.7
     var thinkingEffort = getCurrentThinkingEffort()
@@ -598,7 +657,7 @@
           thinking_effort: thinkingEffort,
           stream: true
         })
-      }, onDelta, signal)
+      }, onDelta, signal, onUsage)
     }
 
     // 免费模型：走服务器代理
@@ -610,10 +669,10 @@
         temperature: temperature,
         thinking_effort: thinkingEffort
       })
-    }, onDelta, signal)
+    }, onDelta, signal, onUsage)
   }
 
-  function fetchSSE(url, init, onDelta, signal) {
+  function fetchSSE(url, init, onDelta, signal, onUsage) {
     return fetch(url, Object.assign({ method: 'POST' }, init, { signal: signal })).then(function (res) {
       if (!res.ok || !res.body) {
         return res.text().then(function (t) {
@@ -642,6 +701,10 @@
               if (data === '[DONE]' || !data) continue
               try {
                 var chunk = JSON.parse(data)
+                // 捕获 usage 信息
+                if (chunk.usage && onUsage) {
+                  onUsage(chunk.usage)
+                }
                 var delta = chunk.choices && chunk.choices[0] && (chunk.choices[0].delta || chunk.choices[0].message)
                 if (delta && delta.content) {
                   full += delta.content
@@ -670,7 +733,7 @@
     }
     var c = activeChat()
     if (!c) c = newChat(true)
-    c.messages.push({ role: 'user', content: text })
+    c.messages.push({ role: 'user', content: text, at: Date.now() })
     if (c.title === '新对话') c.title = text.slice(0, 26) + (text.length > 26 ? '…' : '')
     c.at = Date.now()
     saveAll()
@@ -686,7 +749,13 @@
     state.ctrl = new AbortController()
     setBusy(true)
 
-    var msg = { role: 'assistant', content: '' }
+    var msg = {
+      role: 'assistant',
+      content: '',
+      at: Date.now(),
+      model: state.active && state.active.model ? state.active.model : '',
+      effort: getCurrentThinkingEffort()
+    }
     c.messages.push(msg)
     var node = renderStreamingShell()
     var typingShown = false
@@ -703,7 +772,7 @@
         var content = node.querySelector('.content')
         // 检查思考状态：是否有 <thinking> 且尚未闭合
         var isThinking = msg.content.includes('<thinking>') && !msg.content.includes('</thinking>')
-        var contentHtml = renderThinking(MD.render(msg.content), isThinking)
+        var contentHtml = renderThinking(MD.render(sanitizeContent(msg.content)), isThinking)
         content.innerHTML = contentHtml
         // 渲染 KaTeX 数学公式
         if (window.renderMathInElement) {
@@ -719,7 +788,13 @@
         }
         scrollToBottom()
       },
-      state.ctrl.signal
+      state.ctrl.signal,
+      function (usage) {
+        // 记录 token 用量
+        if (usage) {
+          msg.usage = usage
+        }
+      }
     )
       .then(function (full) {
         if (!msg.content) msg.content = full || '（空回复）'
@@ -1086,9 +1161,17 @@
     document.querySelector('.modal-mask').onclick = function () {
       $('settings-modal').hidden = true
     }
+    // 信息弹窗关闭事件
+    var infoModal = $('info-modal')
+    if (infoModal) {
+      $('info-close').onclick = closeMessageInfo
+      infoModal.querySelector('.modal-mask').onclick = closeMessageInfo
+    }
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return
-      if (!$('settings-modal').hidden) {
+      if (!$('info-modal').hidden) {
+        closeMessageInfo()
+      } else if (!$('settings-modal').hidden) {
         $('settings-modal').hidden = true
         $('settings-btn').focus()
       } else {

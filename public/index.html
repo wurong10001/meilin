@@ -154,6 +154,17 @@
       </div>
     </div>
 
+    <!-- 消息信息弹窗 -->
+    <div id="info-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="info-title" hidden>
+      <div class="modal-mask"></div>
+      <div class="modal-body" style="max-width: 420px;">
+        <header class="modal-head"><h2 id="info-title">消息信息</h2><button id="info-close" class="btn-icon" aria-label="关闭">✕</button></header>
+        <div class="modal-form" style="padding: 20px 18px;">
+          <pre id="info-content" style="white-space: pre-wrap; word-break: break-word; font-family: inherit; font-size: 14px; line-height: 1.8; color: var(--fg); margin: 0;"></pre>
+        </div>
+      </div>
+    </div>
+
     <div id="toast" class="toast"></div>
 
     <script src="/markdown.js"></script>

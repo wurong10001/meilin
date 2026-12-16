@@ -1319,3 +1319,16 @@ pre.code {
 .thinking-block .thinking-header:hover {
   background: color-mix(in srgb, var(--fg) 8%, transparent);
 }
+
+/* ---------- 消息信息按钮 ---------- */
+.msg-info-btn {
+  opacity: 0.55;
+  font-size: 13px !important;
+  padding: 3px 8px !important;
+  border-radius: 50% !important;
+  min-width: 26px;
+}
+.msg-info-btn:hover {
+  opacity: 1;
+  color: var(--accent) !important;
+}
