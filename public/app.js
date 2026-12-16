@@ -227,14 +227,19 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   }
 
-  /** 清洗消息内容：移除系统注入的安全标注等内部数据 */
+  /** 清洗消息内容：移除系统注入的安全标注、模型控制标记等内部数据 */
   function sanitizeContent(text) {
     var t = String(text == null ? '' : text)
     // 移除 <ds_safety>...</ds_safety> 标签及其中内容
     t = t.replace(/<ds_safety>[\s\S]*?<\/ds_safety>/g, '')
+    // 移除模型控制标记：<assistant1> <|channel|>final <|constrain|>visible <|analysis|> <|im_start|> 等
+    t = t.replace(/<\|[^|]*\|>/g, '')          // 移除 <|xxx|> 或 <|xxx> 形式的标记
+    t = t.replace(/<\/?assistant\d*>/gi, '')   // 移除 <assistant> / <assistant1> 标记
+    t = t.replace(/<\/?(system|user)>/gi, '') // 移除角色标记
+    // 移除标记剥离后残留的控制词（仅在行首连续出现时）
+    t = t.replace(/^(?:final|visible|analysis|commentary|thinking|internal|reasoning)\s*/i, '')
     // 移除标签后紧跟的 Safe/Unsafe 等判定词（独立成行或在开头）
     t = t.replace(/^\s*(Safe|Unsafe|安全|不安全)\b\s*/i, '')
-    // 也处理出现在换行后的 Safe 判定词
     t = t.replace(/\n\s*(Safe|Unsafe|安全|不安全)\b\s*/gi, '\n')
     // 清理多余空行
     t = t.replace(/\n{3,}/g, '\n\n').trim()
@@ -397,6 +402,17 @@
             if (u.completion_tokens != null) lines.push('输出 Token：' + u.completion_tokens)
             if (u.total_tokens != null) lines.push('总 Token：' + u.total_tokens)
           }
+          // 性能指标
+          if (m.ttft != null) lines.push('首字延迟(TTFT)：' + m.ttft + ' ms')
+          if (m.firstTokenAt && m.endAt) {
+            lines.push('总耗时：' + (m.endAt - m.at) + ' ms')
+            var genMs = m.endAt - m.firstTokenAt
+            lines.push('生成耗时：' + genMs + ' ms')
+            if (m.usage && m.usage.completion_tokens && genMs > 0) {
+              var tps = (m.usage.completion_tokens / (genMs / 1000)).toFixed(1)
+              lines.push('生成速度：' + tps + ' token/s')
+            }
+          }
         }
         var clean = sanitizeContent(m.content)
         lines.push('字符数：' + (clean ? clean.length : 0))
@@ -497,18 +513,15 @@
     var html = ''
     var cur = modelValue(state.active)
 
-    // 分组 1：免费（服务端模型）
-    var freeModels = state.serverConfig.hasKey ? null : null
-    html += '<optgroup label="免费">'
-    var defaultModels = state.serverConfig.hasKey ? [] : []
-    // 服务端模型列表来自 /api/models；没拉到就用设置的默认模型名
-    var freeList = state.freeModels && state.freeModels.length
-      ? state.freeModels
-      : [state.settings.serverModel || state.serverConfig.model || '默认模型']
-    freeList.forEach(function (m) {
-      html += '<option value="server:' + esc(m) + '"' + (cur === 'server:' + m ? ' selected' : '') + '>' + esc(m) + '</option>'
-    })
-    html += '</optgroup>'
+    // 分组 1：免费（服务端模型）—— 仅当确实获取到免费模型时才显示
+    var freeList = (state.freeModels && state.freeModels.length) ? state.freeModels : []
+    if (freeList.length) {
+      html += '<optgroup label="免费">'
+      freeList.forEach(function (m) {
+        html += '<option value="server:' + esc(m) + '"' + (cur === 'server:' + m ? ' selected' : '') + '>' + esc(m) + '</option>'
+      })
+      html += '</optgroup>'
+    }
 
     // 分组 2+：用户添加的提供商
     state.providers.forEach(function (p) {
@@ -525,10 +538,26 @@
     sel.innerHTML = html
     sel.value = cur
     if (sel.value !== cur) {
-      // 当前选中模型已不存在，回落到免费模型
-      var first = freeList[0] || ''
-      state.active = { type: 'server', model: first }
-      sel.value = 'server:' + first
+      // 当前选中模型已不存在，优先回落到免费模型，否则回落到第一个自定义提供商
+      if (freeList.length) {
+        state.active = { type: 'server', model: freeList[0] }
+      } else {
+        var firstProvider = null
+        for (var pi = 0; pi < state.providers.length; pi++) {
+          var pp = state.providers[pi]
+          if (pp.models && pp.models.length) {
+            firstProvider = pp
+            break
+          }
+        }
+        if (firstProvider) {
+          var firstModel = firstProvider.models[0]
+          state.active = { type: 'provider', pid: firstProvider.id, model: (typeof firstModel === 'string' ? firstModel : firstModel.id) }
+        } else {
+          state.active = { type: 'server', model: '' }
+        }
+      }
+      sel.value = modelValue(state.active)
       saveAll()
     }
   }
@@ -596,6 +625,11 @@
     } catch (e) {
       state.freeModels = []
     }
+    // 免费模型不可用时，隐藏设置里的「默认免费模型」字段
+    var freeLabel = document.querySelector('label:has(#s-model)')
+    if (freeLabel) {
+      freeLabel.style.display = state.freeModels.length ? '' : 'none'
+    }
     renderModelSelect()
     // 同步设置里的 datalist
     var dl = $('model-options')
@@ -624,9 +658,10 @@
 
   function buildMessages(chat) {
     var arr = []
-    if (state.settings.system && state.settings.system.trim()) {
-      arr.push({ role: 'system', content: state.settings.system.trim() })
-    }
+    var sys = (state.settings.system && state.settings.system.trim()) || '你是一个有用的AI助手。'
+    // 明确要求模型不要输出内部标记和推理过程
+    sys += '\n\n重要：直接给出最终答案，不要输出任何内部标签（如 <|channel|> <|analysis|> <assistant> 等），不要输出你的思考过程或分析笔记。'
+    arr.push({ role: 'system', content: sys })
     chat.messages.forEach(function (m) {
       arr.push({ role: m.role, content: m.content })
     })
@@ -749,10 +784,11 @@
     state.ctrl = new AbortController()
     setBusy(true)
 
+    var startedAt = Date.now()
     var msg = {
       role: 'assistant',
       content: '',
-      at: Date.now(),
+      at: startedAt,
       model: state.active && state.active.model ? state.active.model : '',
       effort: getCurrentThinkingEffort()
     }
@@ -765,6 +801,7 @@
       function (delta) {
         if (!typingShown) {
           typingShown = true
+          msg.firstTokenAt = Date.now()  // 记录首字时间
           var tp = node.querySelector('.typing')
           if (tp) tp.remove()
         }
@@ -807,6 +844,10 @@
         }
       })
       .finally(function () {
+        msg.endAt = Date.now()  // 记录结束时间
+        if (msg.firstTokenAt) {
+          msg.ttft = msg.firstTokenAt - startedAt
+        }
         state.streaming = false
         state.ctrl = null
         setBusy(false)
