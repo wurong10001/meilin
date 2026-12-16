@@ -589,10 +589,22 @@
     return eff
   }
 
+  /** 让滑条轨道显示 accent 填充进度 */
+  function paintSlider(slider) {
+    if (!slider) return
+    var min = parseFloat(slider.min || 0)
+    var max = parseFloat(slider.max || 100)
+    var val = parseFloat(slider.value || 0)
+    var pct = max > min ? ((val - min) / (max - min)) * 100 : 0
+    slider.style.background =
+      'linear-gradient(to right, var(--accent) 0%, var(--accent) ' + pct +
+      '%, color-mix(in srgb, var(--fg) 14%, transparent) ' + pct + '%, color-mix(in srgb, var(--fg) 14%, transparent) 100%)'
+  }
+
   /** 根据 thinking_effort 等级更新滑动条显示 */
   function updateThinkingEffortUI(effortList) {
-    var slider = $('s-thinking')
-    var label = $('s-thinking-label')
+    var slider = $('effort-slider')
+    var label = $('effort-value')
     if (!slider || !label) return
 
     var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
@@ -608,6 +620,7 @@
     var currentEffort = effortList[currentVal] || effortList[0]
     slider.max = effortList.length - 1
     label.textContent = labels[currentEffort] || currentEffort
+    paintSlider(slider)
 
     // 保存当前选择
     state.settings.thinkingEffort = currentEffort
@@ -616,7 +629,7 @@
 
   /** 获取当前滑动条对应的 thinking_effort 值 */
   function getCurrentThinkingEffort() {
-    var slider = $('s-thinking')
+    var slider = $('effort-slider')
     if (!slider) return state.settings.thinkingEffort || 'medium'
     var active = state.active
     var effortList = getModelThinkingEffort(active)
@@ -1057,7 +1070,7 @@
     s.temperature = isNaN(t) ? 0.7 : Math.max(0, Math.min(2, t))
     s.system = $('s-system').value
     // 保存思考强度
-    var thinkingSlider = $('s-thinking')
+    var thinkingSlider = $('effort-slider')
     if (thinkingSlider) {
       var effortList = getModelThinkingEffort(state.active)
       var idx = parseInt(thinkingSlider.value, 10)
@@ -1110,20 +1123,24 @@
     $('p-models').innerHTML = ''
     $('p-fetch-status').textContent = ''
     renderProviderList()
-    // 初始化思考强度滑动条
-    var effortList = getModelThinkingEffort(state.active)
-    var slider = $('s-thinking')
-    var label = $('s-thinking-label')
-    if (slider && label) {
-      var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
-      var currentVal = s.thinkingEffort || effortList[0] || 'medium'
-      var idx = effortList.indexOf(currentVal)
-      if (idx < 0) idx = 0
-      slider.value = idx
-      slider.max = effortList.length - 1
-      label.textContent = labels[currentVal] || currentVal
-    }
+    initEffortSlider()
     $('settings-modal').hidden = false
+  }
+
+  /** 初始化思考强度滑动条（输入区上方） */
+  function initEffortSlider() {
+    var effortList = getModelThinkingEffort(state.active)
+    var slider = $('effort-slider')
+    var label = $('effort-value')
+    if (!slider || !label) return
+    var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
+    var currentVal = state.settings.thinkingEffort || effortList[0] || 'medium'
+    var idx = effortList.indexOf(currentVal)
+    if (idx < 0) idx = 0
+    slider.value = idx
+    slider.max = effortList.length - 1
+    label.textContent = labels[effortList[idx]] || effortList[idx]
+    paintSlider(slider)
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -1165,7 +1182,7 @@
     $('p-fetch').onclick = fetchProviderModels
 
     // 思考强度滑动条变化事件
-    var thinkingSlider = $('s-thinking')
+    var thinkingSlider = $('effort-slider')
     if (thinkingSlider) {
       thinkingSlider.addEventListener('input', function () {
         var effortList = getModelThinkingEffort(state.active)
@@ -1174,7 +1191,8 @@
         state.settings.thinkingEffort = effort
         saveAll()
         var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
-        $('s-thinking-label').textContent = labels[effort] || effort
+        $('effort-value').textContent = labels[effort] || effort
+        paintSlider(this)
       })
     }
 
@@ -1245,6 +1263,7 @@
       }
       renderModelSelect()
     })
+    initEffortSlider()
     inputEl.focus()
   }
 
