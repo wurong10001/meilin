@@ -458,32 +458,48 @@
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
   }
 
-  /** 清洗消息内容：把模型控制标记规范化为标准 <thinking> 标签 */
+  /** 思考链归一化：把所有来源的思考标记统一成 <thinking>…</thinking>
+   *  覆盖：全角＜think＞、@@Thinking Process、OpenAI channel 协议、
+   *  <|analysis|>、think 短标签 / <thinking>（含流式未闭合）。
+   *  流式未闭合时只输出未闭合的 <thinking>…，不补闭合标签，
+   *  否则 isThinking / splitThinking.open 判断不出「思考中」。
+   *  正则顺序：先全角→半角，再 @@/channel/analysis，最后 think 标签统一。 */
+  function normalizeThinking(t) {
+    t = String(t == null ? '' : t)
+    // 0) 全角标签 → 半角（只处理 think 标签，避免改动正文里的全角括号）
+    t = t.replace(/＜(\/?(?:think(?:ing)?))＞/gi, '<$1>')
+    // 1) 行首 @@Thinking Process: → <thinking>（结束交给后续规则）
+    t = t.replace(/^(\s*)@@\s*Thinking\s*Process\s*:?\s*/i, '$1<thinking>')
+    // 2) OpenAI channel 协议 <|channel|>analysis<|message|>…<|end|>/<|return|>
+    t = t.replace(/<\|channel\|>\s*analysis\s*<\|message\|>([\s\S]*?)(<\|(?:end|return)\|>|$)/gi,
+      function (_, b, end) {
+        var x = b.trim()
+        return x ? '<thinking>' + x + (end ? '</thinking>' : '') : ''
+      })
+    // 3) <|analysis|>… 任意结束标记（流式未闭合匹配到结尾，不补闭合标签）
+    t = t.replace(/<\|analysis\|>([\s\S]*?)(<\/think(?:ing)?>|<\|im_end\|>|<\|eot_id\|>|<\|end\|>|$)/gi,
+      function (_, b, end) {
+        var x = b.trim()
+        return x ? '<thinking>' + x + (end ? '</thinking>' : '') : ''
+      })
+    // 4) think 短标签 / <thinking> 统一（含未闭合）
+    t = t.replace(/<think(?:ing)?>([\s\S]*?)(<\/think(?:ing)?>|$)/gi,
+      function (_, b, end) {
+        var x = b.trim()
+        return x ? '<thinking>' + x + (end ? '</thinking>' : '') : ''
+      })
+    return t
+  }
+
+  /** 清洗消息内容：统一思考标记 + 清掉其余控制标记 */
   function sanitizeContent(text) {
-    var t = String(text == null ? '' : text)
-    // 变体归一化：部分回复以「@@Thinking Process:」开头代替 <|analysis|>，
-    // 统一转成 <|analysis|> 走下面的思考链切分
-    t = t.replace(/^(\s*)@@\s*Thinking\s*Process\s*:?\s*/i, '$1<|analysis|>')
+    var t = normalizeThinking(String(text == null ? '' : text))
     // 移除 <ds_safety>...</ds_safety> 标签及其中内容
     t = t.replace(/<ds_safety>[\s\S]*?<\/ds_safety>/g, '')
     t = t.replace(/^\s*(Safe|Unsafe|安全|不安全)\b\s*/i, '')
     t = t.replace(/\n\s*(Safe|Unsafe|安全|不安全)\b\s*/gi, '\n')
 
-    // 处理 <|analysis|>... </think> 格式：转换为标准 <thinking>...</thinking>
-    var aIdx = t.indexOf('<|analysis|>')
-    var tIdx = t.indexOf('</think>')
-    if (aIdx >= 0 && tIdx > aIdx) {
-      var thinking = t.slice(aIdx + '<|analysis|>'.length, tIdx).trim()
-      var answer = t.slice(tIdx + '</think>'.length).trim()
-      t = (thinking ? '<thinking>' + thinking + '</thinking>\n\n' : '') + answer
-    } else if (aIdx >= 0) {
-      // 有 <|analysis|> 但还没有 </think>（流式进行中）：保留未闭合的 <thinking>，
-      // 让 isThinking 能判出来；不要伪造闭合标签，否则「思考中」分支永远是死代码
-      var thinking2 = t.slice(aIdx + '<|analysis|>'.length).trim()
-      t = thinking2 ? '<thinking>' + thinking2 : ''
-    }
-
-    // 移除残留的控制标记
+    // 移除残留的控制标记（<thinking> 已由归一化生成，这里只清 <|…|> 之类）
     t = t.replace(/<\|[^|]*\|>/g, '')
     t = t.replace(/<\/?assistant\d*>/gi, '')
     t = t.replace(/<\/?(system|user)>/gi, '')
@@ -1215,7 +1231,17 @@
     if (typeof rd === 'string') return rd
     if (Array.isArray(rd)) {
       return rd
-        .map(function (x) { return typeof x === 'string' ? x : (x && (x.text || x.summary || x.content)) || '' })
+        .map(function (x) {
+          if (typeof x === 'string') return x
+          if (!x) return ''
+          if (typeof x.text === 'string') return x.text
+          if (typeof x.summary === 'string') return x.summary
+          // {summary:[{text/content}]} 嵌套形态：直接 join 数组会得到 [object Object]
+          if (Array.isArray(x.summary)) {
+            return x.summary.map(function (s) { return (s && (s.text || s.content)) || '' }).join('')
+          }
+          return typeof x.content === 'string' ? x.content : ''
+        })
         .join('')
     }
     return ''
