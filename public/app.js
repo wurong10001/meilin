@@ -263,6 +263,113 @@
     $('ctx-menu').hidden = true
   }
 
+  var slideTokens = new WeakMap()
+  function springFrames(from, to, stiffness, damping) {
+    var dt = 1 / 120
+    var position = 0
+    var velocity = 0
+    var elapsed = 0
+    var samples = []
+    samples.push({ transform: 'translate3d(' + (from * 100) + '%, 0, 0)', time: 0 })
+    while (elapsed < 1.1) {
+      var acceleration = stiffness * (1 - position) - damping * velocity
+      velocity += acceleration * dt
+      position += velocity * dt
+      elapsed += dt
+      if (Math.round(elapsed / dt) % 2 === 0) {
+        var value = from + (to - from) * position
+        samples.push({ transform: 'translate3d(' + (value * 100) + '%, 0, 0)', time: elapsed })
+      }
+      if (elapsed > 0.35 && Math.abs(1 - position) < 0.001 && Math.abs(velocity) < 0.02) break
+    }
+    var frames = samples.map(function (sample) {
+      return { transform: sample.transform, offset: sample.time / elapsed }
+    })
+    frames.push({ transform: 'translate3d(' + (to * 100) + '%, 0, 0)', offset: 1 })
+    return { keyframes: frames, duration: elapsed * 1000 }
+  }
+
+  function springAnimate(element, from, to, stiffness, damping) {
+    var reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    var spring = reduced
+      ? { keyframes: [
+          { transform: 'translate3d(' + (from * 100) + '%, 0, 0)', offset: 0 },
+          { transform: 'translate3d(' + (to * 100) + '%, 0, 0)', offset: 1 }
+        ], duration: 1 }
+      : springFrames(from, to, stiffness, damping)
+    return animateElement(element, spring.keyframes, {
+      duration: spring.duration,
+      easing: 'linear',
+      fill: 'both'
+    })
+  }
+
+  function animateElement(element, frames, options) {
+    if (typeof element.animate === 'function') return element.animate(frames, options)
+    var finalFrame = frames[frames.length - 1]
+    Object.keys(finalFrame).forEach(function (key) {
+      if (key !== 'offset') element.style[key] = finalFrame[key]
+    })
+    return { finished: Promise.resolve(), cancel: function () {} }
+  }
+
+  function cancelSlideAnimations(modal) {
+    if (modal.__slideAnimations) {
+      modal.__slideAnimations.forEach(function (animation) { animation.cancel() })
+    }
+    modal.__slideAnimations = []
+  }
+
+  function slideOpen(id) {
+    var modal = typeof id === 'string' ? $(id) : id
+    if (!modal) return
+    var token = (slideTokens.get(modal) || 0) + 1
+    slideTokens.set(modal, token)
+    cancelSlideAnimations(modal)
+    modal.hidden = false
+    modal.classList.remove('is-closing')
+    var body = modal.querySelector('.modal-body')
+    var mask = modal.querySelector('.modal-mask')
+    if (!body || !mask) return
+    var bodyAnimation = springAnimate(body, -1, 0, 230, 18)
+    var maskAnimation = animateElement(mask, [{ opacity: 0 }, { opacity: 1 }], {
+      duration: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 220,
+      easing: 'ease-out',
+      fill: 'both'
+    })
+    modal.__slideAnimations = [bodyAnimation, maskAnimation]
+    Promise.all(modal.__slideAnimations.map(function (animation) { return animation.finished.catch(function () {}) }))
+      .then(function () {
+        if (slideTokens.get(modal) === token) cancelSlideAnimations(modal)
+      })
+  }
+
+  function slideClose(id) {
+    var modal = typeof id === 'string' ? $(id) : id
+    if (!modal || modal.hidden || modal.classList.contains('is-closing')) return
+    var token = (slideTokens.get(modal) || 0) + 1
+    slideTokens.set(modal, token)
+    cancelSlideAnimations(modal)
+    modal.classList.add('is-closing')
+    var body = modal.querySelector('.modal-body')
+    var mask = modal.querySelector('.modal-mask')
+    if (!body || !mask) { modal.hidden = true; return }
+    var bodyAnimation = springAnimate(body, 0, -1, 260, 22)
+    var maskAnimation = animateElement(mask, [{ opacity: 1 }, { opacity: 0 }], {
+      duration: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 170,
+      easing: 'ease-in',
+      fill: 'both'
+    })
+    modal.__slideAnimations = [bodyAnimation, maskAnimation]
+    Promise.all(modal.__slideAnimations.map(function (animation) { return animation.finished.catch(function () {}) }))
+      .then(function () {
+        if (slideTokens.get(modal) !== token) return
+        cancelSlideAnimations(modal)
+        modal.hidden = true
+        modal.classList.remove('is-closing')
+      })
+  }
+
   /* 通用重命名弹窗 */
   function promptRename(title, current, cb) {
     var modal = $('rename-modal')
@@ -1506,7 +1613,7 @@
 
     saveAll()
     applyTheme(s.theme)
-    $('settings-modal').hidden = true
+    slideClose('settings-modal')
     renderProviderList()
     renderModelSelect()
   }
@@ -1523,7 +1630,7 @@
     renderProviderList()
     // 思考强度滑条已移入输入框上方，这里按已存等级回填位置
     initThinkingEffort()
-    $('settings-modal').hidden = false
+    slideOpen('settings-modal')
   }
 
   /* ---------------- 事件绑定 ---------------- */
@@ -1558,10 +1665,10 @@
 
   var libFilter = ''
   function openLibrary() {
-    $('library-modal').hidden = false
+    slideOpen('library-modal')
     renderLibraryList()
   }
-  function closeLibrary() { $('library-modal').hidden = true }
+  function closeLibrary() { slideClose('library-modal') }
 
   function renderLibraryList() {
     var q = ($('lib-search').value || '').trim().toLowerCase()
@@ -1623,7 +1730,7 @@
     $('file-title').textContent = f.name
     var view = $('file-view')
     view.textContent = f.content
-    $('file-modal').hidden = false
+    slideOpen('file-modal')
     // Monaco 着色（就绪时）
     if (window.__monacoReady && window.monaco) {
       try {
@@ -1634,15 +1741,15 @@
       } catch (e) {}
     }
   }
-  function closeFilePreview() { $('file-modal').hidden = true; previewId = null }
+  function closeFilePreview() { slideClose('file-modal'); previewId = null }
 
   /* ---------------- 插件面板 ---------------- */
 
   function openPlugins() {
-    $('plugins-modal').hidden = false
+    slideOpen('plugins-modal')
     renderPluginList()
   }
-  function closePlugins() { $('plugins-modal').hidden = true }
+  function closePlugins() { slideClose('plugins-modal') }
 
   function renderPluginList() {
     var list = $('plugin-list')
@@ -1677,7 +1784,7 @@
               previewId = null
               $('file-title').textContent = '插件源码：' + (p ? p.name : '')
               $('file-view').textContent = p ? p.code : ''
-              $('file-modal').hidden = false
+              slideOpen('file-modal')
             } },
           { icon: 'trash', label: '卸载', danger: true, fn: function () {
               ;(async () => { if (await confirmDialog('卸载这个插件？')) { Plugins.uninstall(id); renderPluginList(); updateEntryCounts(); renderMessages() } })()
@@ -1803,7 +1910,7 @@
       saveAll()
     }
     $('settings-btn').onclick = openSettings
-    $('settings-close').onclick = function () { $('settings-modal').hidden = true }
+    $('settings-close').onclick = function () { slideClose('settings-modal') }
     $('s-save').onclick = saveSettingsForm
     $('s-clear').onclick = function () {
       ;(async () => {
@@ -1811,7 +1918,7 @@
           state.chats = []
           state.activeId = null
           newChat(true)
-          $('settings-modal').hidden = true
+          slideClose('settings-modal')
         }
       })()
     }
@@ -1911,9 +2018,7 @@
       renderModelPickerOptions()
     }
 
-    document.querySelector('.modal-mask').onclick = function () {
-      $('settings-modal').hidden = true
-    }
+    $('settings-modal').querySelector('.modal-mask').onclick = function () { slideClose('settings-modal') }
     // 信息弹窗关闭事件
     var infoModal = $('info-modal')
     if (infoModal) {
@@ -1930,7 +2035,7 @@
       if (!$('info-modal').hidden) {
         closeMessageInfo()
       } else if (!$('settings-modal').hidden) {
-        $('settings-modal').hidden = true
+        slideClose('settings-modal')
         $('settings-btn').focus()
       } else {
         closeSidebarMobile()
@@ -1958,39 +2063,50 @@
   }
 
   function boot() {
-    applyTheme(state.settings.theme || 'system')
-    bind()
-    if (!state.chats.length) newChat(true)
-    else {
-      // 恢复上次浏览的会话；无效则回落到第一个
-      var savedId = LS.get('activeChatId', null)
-      state.activeId = (savedId && state.chats.some(function (c) { return c.id === savedId })) ? savedId : state.chats[0].id
-    }
-    renderSidebar()
-    renderMessages()
-    initThinkingEffort()
-    // 插件运行时（沙箱装载 + 示例插件）
-    if (window.Plugins) {
-      try { Plugins.ensureExample(); Plugins.boot() } catch (e) { console.warn('plugins boot', e) }
-    }
-    updateEntryCounts()
-    // 资料库自动收集开关
-    var libAuto = $('s-libauto')
-    if (libAuto) {
-      libAuto.checked = state.settings.libraryAuto !== false
-      libAuto.onchange = function () {
-        state.settings.libraryAuto = libAuto.checked
-        saveAll()
+    if (window.BootLoader) window.BootLoader.status('正在恢复本地对话…')
+    try {
+      applyTheme(state.settings.theme || 'system')
+      bind()
+      if (!state.chats.length) newChat(true)
+      else {
+        // 恢复上次浏览的会话；无效则回落到第一个
+        var savedId = LS.get('activeChatId', null)
+        state.activeId = (savedId && state.chats.some(function (c) { return c.id === savedId })) ? savedId : state.chats[0].id
       }
+      renderSidebar()
+      renderMessages()
+      initThinkingEffort()
+      // 插件运行时（沙箱装载 + 示例插件）
+      if (window.Plugins) {
+        try { Plugins.ensureExample(); Plugins.boot() } catch (e) { console.warn('plugins boot', e) }
+      }
+      updateEntryCounts()
+      // 资料库自动收集开关
+      var libAuto = $('s-libauto')
+      if (libAuto) {
+        libAuto.checked = state.settings.libraryAuto !== false
+        libAuto.onchange = function () {
+          state.settings.libraryAuto = libAuto.checked
+          saveAll()
+        }
+      }
+    } catch (e) {
+      console.error('Meilin 启动失败', e)
+      if (window.BootLoader) window.BootLoader.fail('界面初始化失败，正在继续打开…')
+      return
     }
-    refreshServerStatus().then(function () {
-      refreshFreeModels()
+    if (window.BootLoader) window.BootLoader.status('正在连接模型服务…')
+    Promise.all([refreshServerStatus(), refreshFreeModels()]).then(function () {
       if (!state.active || (!state.active.model && state.active.type === 'server')) {
         state.active = { type: 'server', model: state.settings.serverModel || state.serverConfig.model || '' }
       }
       renderModelSelect()
       // 模型列表加载完，档位可能变化，再回填一次
       initThinkingEffort()
+      if (window.BootLoader) window.BootLoader.done()
+    }).catch(function (e) {
+      console.error('Meilin 服务初始化失败', e)
+      if (window.BootLoader) window.BootLoader.fail('部分服务暂不可用，仍可继续使用')
     })
     inputEl.focus()
   }

@@ -4,6 +4,70 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Meilin</title>
+    <style>
+      :root { --bg: #f7f8fa; --bg-soft: #f0f2f5; --bg-hover: #e7eaef; --border: #dde1e7; --fg: #20242a; --muted: #707784; --accent: #2457d6; }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) { --bg: #1c1d20; --bg-soft: #303136; --bg-hover: #393a40; --border: #3a3b40; --fg: #f2f3f5; --muted: #aaaeb7; --accent: #88a7ff; }
+      }
+      :root[data-theme="dark"] { --bg: #1c1d20; --bg-soft: #303136; --bg-hover: #393a40; --border: #3a3b40; --fg: #f2f3f5; --muted: #aaaeb7; --accent: #88a7ff; }
+      #boot-loader {
+        position: fixed; inset: 0; z-index: 200;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 18px; padding: 24px; color: var(--fg, #20242a); background: var(--bg, #f7f8fa);
+        transition: opacity .32s ease, visibility .32s ease;
+      }
+      #boot-loader.is-done { opacity: 0; visibility: hidden; pointer-events: none; }
+      #boot-loader .bl-wordmark { color: var(--accent, #2457d6); font-size: 24px; font-weight: 700; letter-spacing: .01em; }
+      #boot-loader .bl-skeleton { width: min(440px, 86vw); display: grid; gap: 10px; }
+      #boot-loader .bl-line { height: 12px; border-radius: 999px; background: linear-gradient(90deg, var(--bg-soft, #f0f2f5) 25%, var(--bg-hover, #e7eaef) 50%, var(--bg-soft, #f0f2f5) 75%); background-size: 200% 100%; animation: bl-shimmer 1.35s ease-in-out infinite; }
+      #boot-loader .bl-line:nth-child(2) { width: 82%; }
+      #boot-loader .bl-line:nth-child(3) { width: 94%; }
+      #boot-loader .bl-line:nth-child(4) { width: 68%; }
+      #boot-loader .bl-status { display: flex; align-items: center; gap: 9px; color: var(--muted, #707784); font-size: 13px; }
+      #boot-loader .bl-spinner { width: 14px; height: 14px; border: 2px solid var(--border, #dde1e7); border-top-color: var(--accent, #2457d6); border-radius: 50%; animation: bl-spin .75s linear infinite; }
+      #boot-loader .bl-progress { width: min(220px, 58vw); height: 3px; overflow: hidden; border-radius: 99px; background: var(--bg-soft, #f0f2f5); }
+      #boot-loader .bl-progress::after { content: ""; display: block; width: 42%; height: 100%; border-radius: inherit; background: var(--accent, #2457d6); animation: bl-progress 1.4s ease-in-out infinite; }
+      @keyframes bl-shimmer { to { background-position: -200% 0; } }
+      @keyframes bl-spin { to { transform: rotate(360deg); } }
+      @keyframes bl-progress { 0% { transform: translateX(-110%); } 100% { transform: translateX(350%); } }
+      @media (prefers-reduced-motion: reduce) {
+        #boot-loader *, #boot-loader::before, #boot-loader::after { animation-duration: 0.01ms !important; }
+        #boot-loader { transition-duration: 0.01ms; }
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var settings = JSON.parse(localStorage.getItem('settings') || '{}')
+          var theme = settings.theme || 'system'
+          var dark = theme === 'dark' || (theme !== 'light' && window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches)
+          if (theme === 'light') document.documentElement.setAttribute('data-theme', 'light')
+          else if (dark) document.documentElement.setAttribute('data-theme', 'dark')
+        } catch (e) {}
+      })()
+      window.BootLoader = (function () {
+        var timer
+        function node() { return document.getElementById('boot-loader') }
+        function status(message) {
+          var el = document.getElementById('boot-status')
+          if (el) el.textContent = message || '正在准备界面…'
+        }
+        function done() {
+          clearTimeout(timer)
+          var el = node()
+          if (!el || el.classList.contains('is-done')) return
+          el.classList.add('is-done')
+          setTimeout(function () { if (el.parentNode) el.parentNode.removeChild(el) }, 400)
+        }
+        function fail(message) {
+          clearTimeout(timer)
+          status(message || '初始化遇到问题，正在继续打开…')
+          setTimeout(done, 850)
+        }
+        timer = setTimeout(function () { fail('加载时间较长，正在继续打开…') }, 12000)
+        return { status: status, done: done, fail: fail }
+      })()
+    </script>
     <link rel="stylesheet" href="/style.css" />
     <!-- KaTeX 数学公式渲染 -->
     <link rel="stylesheet" href="/katex/katex.min.css" onerror="window.__katexCssFailed = true" />
@@ -60,11 +124,19 @@
     <link rel="stylesheet" media="print" onload="this.media='all'" href="https://cdn.jsdelivr.net/npm/monaco-editor@0.52.2/min/vs/editor/editor.main.css" />
   </head>
   <body>
+    <div id="boot-loader" role="status" aria-live="polite">
+      <div class="bl-wordmark">meilin</div>
+      <div class="bl-skeleton" aria-hidden="true">
+        <div class="bl-line"></div><div class="bl-line"></div><div class="bl-line"></div><div class="bl-line"></div>
+      </div>
+      <div class="bl-status"><span class="bl-spinner" aria-hidden="true"></span><span id="boot-status">正在启动…</span></div>
+      <div class="bl-progress" aria-hidden="true"></div>
+    </div>
     <div id="app">
       <!-- 侧边栏 -->
       <aside id="sidebar">
         <div class="sidebar-head">
-          <div class="sidebar-brand">Meilin</div>
+          <div class="sidebar-brand"><span class="brand-wordmark">meilin</span></div>
           <button id="collapse-btn" class="btn-icon" aria-label="收起侧边栏">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M10 3L5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
           </button>
@@ -166,7 +238,7 @@
     </div>
 
    <!-- 设置弹窗 -->
-   <div id="settings-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
+   <div id="settings-modal" class="modal slide-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title" hidden>
      <div class="modal-mask"></div>
      <div class="modal-body">
        <header class="modal-head"><h2 id="settings-title">设置</h2><button id="settings-close" class="btn-icon" aria-label="关闭设置">✕</button></header>
@@ -251,7 +323,7 @@
     </div>
 
     <!-- 资料库弹窗 -->
-    <div id="library-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="library-title" hidden>
+    <div id="library-modal" class="modal slide-panel" role="dialog" aria-modal="true" aria-labelledby="library-title" hidden>
       <div class="modal-mask"></div>
       <div class="modal-body lib-body">
         <header class="modal-head">
@@ -275,7 +347,7 @@
     </div>
 
     <!-- 文件预览弹窗 -->
-    <div id="file-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="file-title" hidden>
+    <div id="file-modal" class="modal slide-panel" role="dialog" aria-modal="true" aria-labelledby="file-title" hidden>
       <div class="modal-mask"></div>
       <div class="modal-body file-body">
         <header class="modal-head">
@@ -293,7 +365,7 @@
     </div>
 
     <!-- 插件管理弹窗 -->
-    <div id="plugins-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="plugins-title" hidden>
+    <div id="plugins-modal" class="modal slide-panel" role="dialog" aria-modal="true" aria-labelledby="plugins-title" hidden>
       <div class="modal-mask"></div>
       <div class="modal-body lib-body">
         <header class="modal-head">
