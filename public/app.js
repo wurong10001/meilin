@@ -33,7 +33,8 @@
       temperature: 0.7,
       system: '',
       theme: 'system',
-      thinkingEffort: 'medium'  // 思考强度：off/low/medium/high
+      thinkingEffort: 'medium', // 思考强度：off/low/medium/high
+      libraryAuto: true         // 自动收集 AI 回复中的代码块到资料库
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -64,6 +65,7 @@
     LS.set('settings', state.settings)
     LS.set('providers', state.providers)
     LS.set('activeModel', state.active)
+    LS.set('activeChatId', state.activeId)
   }
 
   /** 系统是否深色（matchMedia 不可用时退回深色） */
@@ -110,6 +112,7 @@
     saveAll()
     renderSidebar()
     renderMessages()
+    updateChatTitle()
     inputEl.focus()
     return c
   }
@@ -131,41 +134,142 @@
     var chats = state.chats.filter(function (c) {
       return !query || (c.title || '').toLowerCase().indexOf(query) >= 0
     })
+    // 置顶排前
+    chats = chats.filter(function (c) { return c.pinned }).concat(
+      chats.filter(function (c) { return !c.pinned }))
     if (!chats.length) {
       list.innerHTML = '<div class="chat-empty">' + (query ? '没有匹配的聊天' : '暂无对话') + '</div>'
       return
     }
-    list.innerHTML = chats
-      .map(function (c) {
-        return (
-          '<div class="chat-item' + (c.id === state.activeId ? ' active' : '') + '" data-id="' + c.id + '">' +
-          '<span class="t">' + esc(c.title) + '</span>' +
-          '<button class="del" data-del="' + c.id + '" title="删除">✕</button>' +
-          '</div>'
-        )
-      })
-      .join('')
+    var html = ''
+    if (!query) html += '<div class="chat-group">最近</div>'
+    chats.forEach(function (c) {
+      html +=
+        '<div class="chat-item' + (c.id === state.activeId ? ' active' : '') + '" data-id="' + c.id + '">' +
+        (c.pinned ? '<span class="pin" title="已置顶">📌</span>' : '') +
+        '<span class="t">' + esc(c.title) + '</span>' +
+        '<button class="more" data-more="' + c.id + '" title="更多操作" aria-label="更多操作">⋯</button>' +
+        '</div>'
+    })
+    list.innerHTML = html
     list.querySelectorAll('.chat-item').forEach(function (n) {
       n.onclick = function (e) {
-        if (e.target.getAttribute('data-del')) return
+        if (e.target.closest('[data-more]')) return
         state.activeId = n.getAttribute('data-id')
         saveAll()
         renderSidebar()
         renderMessages()
+        updateChatTitle()
         closeSidebarMobile()
       }
     })
-    list.querySelectorAll('[data-del]').forEach(function (b) {
+    list.querySelectorAll('[data-more]').forEach(function (b) {
       b.onclick = function (e) {
         e.stopPropagation()
-        ;(async () => {
-          if (await confirmDialog('删除这个对话？')) deleteChat(b.getAttribute('data-del'))
-        })()
+        openChatMenu(b, b.getAttribute('data-more'))
       }
     })
+    updateChatTitle()
   }
 
-  function closeSidebarMobile() {
+  /* 会话「⋯」菜单：置顶 / 重命名 / 删除 */
+  function openChatMenu(anchor, id) {
+    var c = state.chats.filter(function (x) { return x.id === id })[0]
+    if (!c) return
+    showCtxMenu(anchor, [
+      { label: c.pinned ? '取消置顶' : '📌 置顶', fn: function () {
+          c.pinned = !c.pinned
+          // 置顶的排到分组头部
+          state.chats = state.chats.filter(function (x) { return x.id !== id })
+            .sort(function (a, b) { return (b.pinned ? 1 : 0) - (a.pinned ? 1 : 0) || b.at - a.at })
+          state.chats.splice(c.pinned ? 0 : countPinned(), 0, c)
+          saveAll(); renderSidebar()
+        } },
+      { label: '✏️ 重命名', fn: function () {
+          promptRename('重命名对话', c.title, function (v) {
+            c.title = v; c.at = Date.now(); saveAll(); renderSidebar(); renderMessages()
+          })
+        } },
+      { label: '🗑️ 删除', danger: true, fn: function () {
+          ;(async () => { if (await confirmDialog('删除这个对话？')) deleteChat(id) })()
+        } }
+    ])
+  }
+  function countPinned() {
+    return state.chats.filter(function (c) { return c.pinned }).length
+  }
+
+  /* 顶栏当前对话标题 */
+  function updateChatTitle() {
+    var el = $('chat-title')
+    if (!el) return
+    var c = activeChat()
+    el.textContent = c ? (c.title || '新对话') : 'Meilin'
+  }
+
+  /* 通用上下文菜单 */
+  function showCtxMenu(anchor, items) {
+    var menu = $('ctx-menu')
+    menu.innerHTML = items.map(function (it, i) {
+      return '<button role="menuitem" data-i="' + i + '"' + (it.danger ? ' class="danger"' : '') + '>' + esc(it.label) + '</button>'
+    }).join('')
+    menu.hidden = false
+    var r = anchor.getBoundingClientRect()
+    var mw = menu.offsetWidth, mh = menu.offsetHeight
+    var left = Math.min(r.left, window.innerWidth - mw - 8)
+    var top = r.bottom + 6
+    if (top + mh > window.innerHeight - 8) top = Math.max(8, r.top - mh - 6)
+    menu.style.left = Math.max(8, left) + 'px'
+    menu.style.top = top + 'px'
+    menu.querySelectorAll('button').forEach(function (b) {
+      b.onclick = function () {
+        hideCtxMenu()
+        items[+b.getAttribute('data-i')].fn()
+      }
+    })
+    setTimeout(function () {
+      document.addEventListener('pointerdown', hideCtxMenuOutside, { once: true })
+    }, 0)
+  }
+  function hideCtxMenuOutside(e) {
+    var menu = $('ctx-menu')
+    if (menu.contains(e.target)) {
+      document.addEventListener('pointerdown', hideCtxMenuOutside, { once: true })
+      return
+    }
+    hideCtxMenu()
+  }
+  function hideCtxMenu() {
+    $('ctx-menu').hidden = true
+  }
+
+  /* 通用重命名弹窗 */
+  function promptRename(title, current, cb) {
+    var modal = $('rename-modal')
+    var input = $('rename-input')
+    modal.hidden = false
+    input.value = current || ''
+    setTimeout(function () { input.focus(); input.select() }, 30)
+    function done() {
+      var v = input.value.trim()
+      close()
+      if (v && v !== current) cb(v)
+    }
+    function close() {
+      modal.hidden = true
+      $('rename-ok').onclick = null
+      $('rename-cancel').onclick = null
+      $('rename-close').onclick = null
+      input.onkeydown = null
+    }
+    $('rename-ok').onclick = done
+    $('rename-cancel').onclick = close
+    $('rename-close').onclick = close
+    modal.querySelector('.modal-mask').onclick = close
+    input.onkeydown = function (e) { if (e.key === 'Enter') done() }
+  }
+
+    function closeSidebarMobile() {
     if (window.innerWidth <= 820) {
       $('sidebar').classList.remove('open')
       $('sidebar-backdrop').setAttribute('aria-hidden', 'true')
@@ -401,7 +505,18 @@
       if (isAssistant && !state.streaming && i === c.messages.length - 1) {
         actions += '<button data-regen="1">重新生成</button>'
       }
-      actions += '<button data-copymsg="' + i + '">复制</button></div>'
+      actions += '<button data-copymsg="' + i + '">复制</button>'
+      if (isAssistant) {
+        actions += '<button data-savefile="' + i + '" title="把这条回复存为 Markdown 文件">存文件</button>'
+      }
+      // 插件注入的消息操作
+      if (window.Plugins) {
+        Plugins.getMessageActions().forEach(function (a) {
+          if (a.role !== m.role) return
+          actions += '<button data-plugact="' + esc(a.id) + '">' + esc(a.label) + '</button>'
+        })
+      }
+      actions += '</div>'
       html +=
         '<div class="msg ' + m.role + '">' +
         '<div class="avatar">' + (m.role === 'user' ? '我' : 'AI') + '</div>' +
@@ -421,6 +536,57 @@
   }
 
   function bindMessageActions() {
+    // 存整条回复为 Markdown 文件
+    messagesEl.querySelectorAll('[data-savefile]').forEach(function (b) {
+      b.onclick = function () {
+        var idx = +b.getAttribute('data-savefile')
+        var m = activeChat() && activeChat().messages[idx]
+        if (!m) return
+        var c = activeChat()
+        var f = window.Library && Library.add({
+          content: sanitizeContent(m.content), kind: 'markdown',
+          lang: 'markdown', chatTitle: (c && c.title) || 'chat'
+        })
+        toast(f ? '已存入资料库：' + f.name : '存入失败（内容为空或过大）')
+        updateEntryCounts()
+      }
+    })
+    // 插件注入的消息操作
+    messagesEl.querySelectorAll('[data-plugact]').forEach(function (b) {
+      b.onclick = function () {
+        var id = b.getAttribute('data-plugact')
+        var act = Plugins.getMessageActions().filter(function (a) { return a.id === id })[0]
+        if (!act || typeof act.onClick !== 'function') return
+        var idx = +b.closest('.msg').getAttribute('data-idx')
+        var m = activeChat() && activeChat().messages[idx]
+        if (m) { try { act.onClick(m) } catch (e) { toast('插件出错：' + e.message) } }
+      }
+    })
+    // 代码块「保存」按钮 + 插件动作需要的 data-idx
+    messagesEl.querySelectorAll('.msg').forEach(function (n, i) { n.setAttribute('data-idx', i) })
+    messagesEl.querySelectorAll('.code-head').forEach(function (head) {
+      if (head.querySelector('.save-code')) return
+      var btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'copy save-code'
+      btn.textContent = '保存'
+      btn.title = '存为文件到资料库'
+      head.appendChild(btn)
+      btn.onclick = function () {
+        var wrap = btn.closest('.code-wrap')
+        var pre = wrap && wrap.querySelector('pre.code')
+        if (!pre) return
+        var text = (wrap && monacoRawText.get(wrap)) || (pre.querySelector('code') ? pre.querySelector('code').textContent : '')
+        var lang = pre.getAttribute('data-lang') || 'text'
+        var c = activeChat()
+        var f = window.Library && Library.add({
+          content: text, lang: lang, auto: false, chatTitle: (c && c.title) || 'chat'
+        })
+        btn.textContent = f ? '已保存' : '失败'
+        setTimeout(function () { btn.textContent = '保存' }, 1400)
+        updateEntryCounts()
+      }
+    })
     // 思考链：点标题区或「展开」按钮都能切换（键盘也能操作）
     messagesEl.querySelectorAll('.thinking-block').forEach(function (bl) {
       var header = bl.querySelector('.thinking-header')
@@ -498,7 +664,7 @@
         setTimeout(function () { b.textContent = '复制' }, 1200)
       }
     })
-    messagesEl.querySelectorAll('.code-head .copy').forEach(function (b) {
+    messagesEl.querySelectorAll('.code-head .copy:not(.save-code)').forEach(function (b) {
       b.onclick = function () {
         var wrap = b.closest('.code-wrap')
         // Monaco colorize 后换行是 <br/>，textContent 会丢；优先取登记的原文
@@ -811,7 +977,13 @@
       state.freeModels = []
     }
     // 免费模型不可用时，隐藏设置里的「默认免费模型」字段
-    var freeLabel = document.querySelector('label:has(#s-model)')
+    var freeLabel = null
+    try {
+      freeLabel = document.querySelector('label:has(#s-model)')
+    } catch (e) {
+      var sm = $('s-model')
+      freeLabel = sm && sm.closest ? sm.closest('label') : null
+    }
     if (freeLabel) {
       freeLabel.style.display = state.freeModels.length ? '' : 'none'
     }
@@ -1073,6 +1245,16 @@
         setBusy(false)
         saveAll()
         renderMessages()
+        // 资料库：自动收集回复里的代码块（可在设置关闭）
+        if (window.Library && state.settings.libraryAuto !== false) {
+          try {
+            var clean = sanitizeContent(msg.content || '')
+            var n = Library.collectFromAssistant(clean, (c && c.title) || 'chat')
+            if (n > 0) { toast('资料库：已收集 ' + n + ' 个代码块'); updateEntryCounts() }
+          } catch (e) {}
+        }
+        // 插件钩子：回复完成
+        if (window.Plugins) { try { Plugins.fire('assistantDone', msg) } catch (e) {} }
         // 流式结束后再次渲染 KaTeX，确保所有公式都被正确处理
         var content = node.querySelector('.content')
         renderMath(content)
@@ -1317,7 +1499,256 @@
 
   /* ---------------- 事件绑定 ---------------- */
 
+  /* ---------------- 资料库面板 ---------------- */
+
+  function fmtSize(n) {
+    if (n < 1024) return n + ' B'
+    if (n < 1024 * 1024) return (n / 1024).toFixed(1) + ' KB'
+    return (n / 1024 / 1024).toFixed(1) + ' MB'
+  }
+  function fmtDate(t) {
+    var d = new Date(t), now = new Date()
+    var sameDay = d.toDateString() === now.toDateString()
+    return sameDay
+      ? d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      : (d.getFullYear() === now.getFullYear()
+        ? d.toLocaleDateString([], { month: 'numeric', day: 'numeric' })
+        : d.toLocaleDateString())
+  }
+  var KIND_ICON = { code: '\u{1F4BB}', markdown: '\u{1F4C4}', text: '\u{1F524}' }
+
+  function updateEntryCounts() {
+    var lc = $('library-count'), pc = $('plugins-count')
+    if (lc) lc.textContent = window.Library ? String(Library.count() || '') : ''
+    if (pc) pc.textContent = window.Plugins ? String(Plugins.count() || '') : ''
+  }
+
+  var libFilter = ''
+  function openLibrary() {
+    $('library-modal').hidden = false
+    renderLibraryList()
+  }
+  function closeLibrary() { $('library-modal').hidden = true }
+
+  function renderLibraryList() {
+    var q = ($('lib-search').value || '').trim().toLowerCase()
+    var kind = $('lib-filter').value
+    var files = (window.Library ? Library.list() : []).filter(function (f) {
+      if (kind && f.kind !== kind) return false
+      if (q && f.name.toLowerCase().indexOf(q) < 0 && String(f.chatTitle || '').toLowerCase().indexOf(q) < 0) return false
+      return true
+    })
+    var list = $('lib-list')
+    if (!files.length) {
+      list.innerHTML = '<div class="lib-empty">' + (window.Library && Library.count() ? '没有匹配的文件' : '还没有文件<br><small>AI 回复里的代码块会自动收集，也可以点消息上的「存文件」</small>') + '</div>'
+      return
+    }
+    list.innerHTML = files.map(function (f) {
+      return '<div class="lib-item" data-fid="' + f.id + '">' +
+        '<span class="lib-ico">' + (KIND_ICON[f.kind] || KIND_ICON.text) + '</span>' +
+        '<span class="lib-meta"><span class="lib-name">' + esc(f.name) + '</span>' +
+        '<span class="lib-sub">' + esc(f.chatTitle || '手动') + ' · ' + fmtSize(f.size) + ' · ' + fmtDate(f.at) + (f.auto ? '' : ' · 手动') + '</span></span>' +
+        '<button class="lib-dl" data-dl="' + f.id + '" title="下载文件" aria-label="下载">\u2B07</button>' +
+        '<button class="lib-more" data-fmore="' + f.id + '" title="更多" aria-label="更多操作">⋯</button>' +
+        '</div>'
+    }).join('')
+    list.querySelectorAll('.lib-item').forEach(function (n) {
+      n.onclick = function (e) {
+        if (e.target.closest('[data-dl]') || e.target.closest('[data-fmore]')) return
+        openFilePreview(n.getAttribute('data-fid'))
+      }
+    })
+    list.querySelectorAll('[data-dl]').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation()
+        if (Library.download(b.getAttribute('data-dl'))) toast('已开始下载')
+      }
+    })
+    list.querySelectorAll('[data-fmore]').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation()
+        var id = b.getAttribute('data-fmore')
+        showCtxMenu(b, [
+          { label: '\u2B07 下载', fn: function () { Library.download(id) && toast('已开始下载') } },
+          { label: '✏️ 重命名', fn: function () {
+              var f = Library.get(id)
+              if (f) promptRename('重命名文件', f.name, function (v) { Library.rename(id, v); renderLibraryList() })
+            } },
+          { label: '🗑️ 删除', danger: true, fn: function () {
+              ;(async () => { if (await confirmDialog('删除这个文件？')) { Library.remove(id); renderLibraryList(); updateEntryCounts() } })()
+            } }
+        ])
+      }
+    })
+  }
+
+  var previewId = null
+  function openFilePreview(id) {
+    var f = Library.get(id)
+    if (!f) return
+    previewId = id
+    $('file-title').textContent = f.name
+    var view = $('file-view')
+    view.textContent = f.content
+    $('file-modal').hidden = false
+    // Monaco 着色（就绪时）
+    if (window.__monacoReady && window.monaco) {
+      try {
+        var lang = monacoLang(f.lang || (f.kind === 'markdown' ? 'markdown' : 'plaintext')) || 'plaintext'
+        monaco.editor.colorize(f.content, lang, { theme: 'vs-dark', tabSize: 4 }).then(function (html) {
+          if (previewId === id && $('file-modal').hidden !== true) view.innerHTML = html
+        }, function () {})
+      } catch (e) {}
+    }
+  }
+  function closeFilePreview() { $('file-modal').hidden = true; previewId = null }
+
+  /* ---------------- 插件面板 ---------------- */
+
+  function openPlugins() {
+    $('plugins-modal').hidden = false
+    renderPluginList()
+  }
+  function closePlugins() { $('plugins-modal').hidden = true }
+
+  function renderPluginList() {
+    var list = $('plugin-list')
+    var items = window.Plugins ? Plugins.list() : []
+    if (!items.length) {
+      list.innerHTML = '<div class="lib-empty">还没有插件<br><small>粘贴插件代码安装，体验扩展能力</small></div>'
+      return
+    }
+    list.innerHTML = items.map(function (p) {
+      return '<div class="lib-item plug" data-pid="' + p.id + '">' +
+        '<span class="lib-ico">' + (p.enabled ? '\u{1F9E9}' : '\u23F8') + '</span>' +
+        '<span class="lib-meta"><span class="lib-name">' + esc(p.name) + '</span>' +
+        '<span class="lib-sub">' + esc(p.desc || '无描述') + '</span></span>' +
+        '<label class="switch" title="' + (p.enabled ? '停用' : '启用') + '"><input type="checkbox" data-ptoggle="' + p.id + '"' + (p.enabled ? ' checked' : '') + '><span class="sw-track"></span></label>' +
+        '<button class="lib-more" data-pmore="' + p.id + '" title="更多" aria-label="更多操作">⋯</button>' +
+        '</div>'
+    }).join('')
+    list.querySelectorAll('[data-ptoggle]').forEach(function (cb) {
+      cb.onchange = function () {
+        Plugins.setEnabled(cb.getAttribute('data-ptoggle'), cb.checked)
+        renderPluginList(); updateEntryCounts()
+      }
+    })
+    list.querySelectorAll('[data-pmore]').forEach(function (b) {
+      b.onclick = function (e) {
+        e.stopPropagation()
+        var id = b.getAttribute('data-pmore')
+        var p = Plugins.list().filter(function (x) { return x.id === id })[0]
+        showCtxMenu(b, [
+          { label: '👁 查看代码', fn: function () {
+              // 用预览弹窗展示源码
+              previewId = null
+              $('file-title').textContent = '插件源码：' + (p ? p.name : '')
+              $('file-view').textContent = p ? p.code : ''
+              $('file-modal').hidden = false
+            } },
+          { label: '🗑️ 卸载', danger: true, fn: function () {
+              ;(async () => { if (await confirmDialog('卸载这个插件？')) { Plugins.uninstall(id); renderPluginList(); updateEntryCounts(); renderMessages() } })()
+            } }
+        ])
+      }
+    })
+  }
+
+  function installPluginFromInput() {
+    var ta = $('plugin-code')
+    var code = ta.value || ''
+    if (!code.trim()) { toast('先粘贴插件代码或选择 .js 文件'); return }
+    var r = Plugins.install(code, {})
+    if (r.ok) {
+      ta.value = ''
+      toast('插件已安装并启用')
+      renderPluginList(); updateEntryCounts(); renderMessages()
+    } else {
+      toast('安装失败：' + r.error)
+    }
+  }
+
+  /* 插件注入的 composer 按钮：渲染进输入卡片底行 */
+  function refreshComposer() {
+    var row = document.querySelector('.composer-row')
+    if (!row) return
+    row.querySelectorAll('.plug-composer-btn').forEach(function (n) { n.remove() })
+    if (!window.Plugins) return
+    Plugins.getComposerButtons().forEach(function (b) {
+      var btn = document.createElement('button')
+      btn.type = 'button'
+      btn.className = 'composer-btn plug-composer-btn'
+      btn.textContent = b.label
+      btn.title = b.title || ''
+      btn.onclick = function () { try { b.onClick && b.onClick() } catch (e) { toast('插件出错：' + e.message) } }
+      row.insertBefore(btn, $('btn-action'))
+    })
+  }
+
+  /* 宿主桥：插件模块通过 window.MeilinHost 复用主界面能力 */
+  window.MeilinHost = {
+    toast: toast,
+    refreshComposer: refreshComposer,
+    refreshMessages: function () { renderMessages() }
+  }
+
   function bind() {
+    // 顶栏标题：点击重命名当前对话
+    var titleBtn = $('chat-title-btn')
+    if (titleBtn) {
+      titleBtn.onclick = function () {
+        var c = activeChat()
+        if (!c) return
+        promptRename('重命名对话', c.title, function (v) {
+          c.title = v; c.at = Date.now(); saveAll(); renderSidebar(); renderMessages()
+        })
+      }
+    }
+    // 资料库
+    $('library-btn').onclick = openLibrary
+    $('library-close').onclick = closeLibrary
+    $('library-modal').querySelector('.modal-mask').onclick = closeLibrary
+    $('lib-search').addEventListener('input', renderLibraryList)
+    $('lib-filter').addEventListener('change', renderLibraryList)
+    // 文件预览
+    $('file-close').onclick = closeFilePreview
+    $('file-modal').querySelector('.modal-mask').onclick = closeFilePreview
+    $('file-download').onclick = function () { if (previewId) Library.download(previewId) && toast('已开始下载') }
+    $('file-copy').onclick = function () {
+      var f = previewId && Library.get(previewId)
+      if (f) { copyText(f.content); toast('已复制') }
+    }
+    $('file-rename').onclick = function () {
+      var f = previewId && Library.get(previewId)
+      if (f) promptRename('重命名文件', f.name, function (v) {
+        Library.rename(f.id, v); closeFilePreview(); renderLibraryList()
+      })
+    }
+    $('file-delete').onclick = function () {
+      var f = previewId && Library.get(previewId)
+      if (!f) return
+      ;(async () => {
+        if (await confirmDialog('删除这个文件？')) {
+          Library.remove(f.id); closeFilePreview(); renderLibraryList(); updateEntryCounts()
+        }
+      })()
+    }
+    // 插件
+    $('plugins-btn').onclick = openPlugins
+    $('plugins-close').onclick = closePlugins
+    $('plugins-modal').querySelector('.modal-mask').onclick = closePlugins
+    $('plugin-install').onclick = installPluginFromInput
+    $('plugin-file-btn').onclick = function () { $('plugin-file').click() }
+    $('plugin-file').addEventListener('change', function () {
+      var f = this.files && this.files[0]
+      if (!f) return
+      var reader = new FileReader()
+      reader.onload = function () { $('plugin-code').value = String(reader.result || '') }
+      reader.readAsText(f)
+      this.value = ''
+    })
+    updateEntryCounts()
+
     document.querySelectorAll('.theme-option').forEach(function (b) {
       b.onclick = function () {
         applyTheme(b.getAttribute('data-theme'))
@@ -1436,6 +1867,11 @@
     }
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return
+      if (!$('ctx-menu').hidden) { hideCtxMenu(); return }
+      if (!$('file-modal').hidden) { closeFilePreview(); return }
+      if (!$('library-modal').hidden) { closeLibrary(); return }
+      if (!$('plugins-modal').hidden) { closePlugins(); return }
+      if (!$('rename-modal').hidden) { $('rename-modal').hidden = true; return }
       if (!$('info-modal').hidden) {
         closeMessageInfo()
       } else if (!$('settings-modal').hidden) {
@@ -1470,10 +1906,28 @@
     applyTheme(state.settings.theme || 'system')
     bind()
     if (!state.chats.length) newChat(true)
-    else state.activeId = state.chats[0].id
+    else {
+      // 恢复上次浏览的会话；无效则回落到第一个
+      var savedId = LS.get('activeChatId', null)
+      state.activeId = (savedId && state.chats.some(function (c) { return c.id === savedId })) ? savedId : state.chats[0].id
+    }
     renderSidebar()
     renderMessages()
     initThinkingEffort()
+    // 插件运行时（沙箱装载 + 示例插件）
+    if (window.Plugins) {
+      try { Plugins.ensureExample(); Plugins.boot() } catch (e) { console.warn('plugins boot', e) }
+    }
+    updateEntryCounts()
+    // 资料库自动收集开关
+    var libAuto = $('s-libauto')
+    if (libAuto) {
+      libAuto.checked = state.settings.libraryAuto !== false
+      libAuto.onchange = function () {
+        state.settings.libraryAuto = libAuto.checked
+        saveAll()
+      }
+    }
     refreshServerStatus().then(function () {
       refreshFreeModels()
       if (!state.active || (!state.active.model && state.active.type === 'server')) {

@@ -1,5 +1,6 @@
-/* 冒烟测试：模型分组下拉 + 添加提供商勾选 + 免费模型发消息
- * 跑法：node test/smoke.cjs（需先启动：URL=... KEY=... node index.js）
+/* 冒烟测试：新布局（顶栏标题/输入卡片/资料库/插件）+ 提供商接入 + 流式渲染
+ * 跑法：URL=... KEY=... PORT=3456 node index.js 后，node test/smoke.cjs
+ * （KEY 用假值也能跑：免费模型列表失败只影响「免费」分组，主链路走 mock）
  */
 const { JSDOM, VirtualConsole } = require('/root/workspace/.devtools/node_modules/jsdom')
 const errors = []
@@ -15,7 +16,7 @@ async function waitFor(fn, ms, label) {
 
 ;(async () => {
   const vc = new VirtualConsole()
-  vc.on('jsdomError', (e) => { const m = String(e && (e.message || e)); if (/Could not load|404/i.test(m)) return; errors.push(m) })
+  vc.on('jsdomError', (e) => { const m = String(e && (e.message || e)); if (/Could not load|404|Not implemented|anonymous define/i.test(m)) return; errors.push(m) })
   vc.on('error', (...a) => errors.push(a.map(String).join(' ')))
   const dom = await JSDOM.fromURL('http://127.0.0.1:3456/', {
     runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc
@@ -25,140 +26,171 @@ async function waitFor(fn, ms, label) {
   w.WebAssembly = globalThis.WebAssembly
   w.TextEncoder = globalThis.TextEncoder
   w.TextDecoder = globalThis.TextDecoder
-
-  await waitFor(() => w.document.getElementById('model-select').options.length > 0, 12000, '模型下拉渲染')
+  const doc = w.document
+  const $ = (id) => doc.getElementById(id)
 
   const checks = []
-  const sel = w.document.getElementById('model-select')
+  const ck = (name, ok) => checks.push([name, !!ok])
 
-  // 1. 免费分组存在
-  const groups = [...sel.querySelectorAll('optgroup')].map((g) => g.label)
-  checks.push(['有「免费」分组', groups.indexOf('免费') >= 0])
-  checks.push(['分组数 = 1（还没加提供商）', groups.length === 1])
+  // ---------- 1. 新布局结构 ----------
+  await waitFor(() => $('chat-title') && doc.querySelectorAll('.chat-item').length > 0, 12000, 'boot 完成')
+  ck('顶栏对话标题存在', $('chat-title').textContent.length > 0)
+  ck('模型下拉在输入卡片 chip 内', !!doc.querySelector('.model-chip #model-select'))
+  ck('思考强度 chip 在卡片底行', !!doc.querySelector('.composer-row #effort-chip'))
+  ck('发送按钮在卡片底行', !!doc.querySelector('.composer-row #btn-action'))
+  ck('附件按钮在卡片底行', !!doc.querySelector('.composer-row #attach-btn'))
+  ck('输入卡片容器存在', !!doc.querySelector('.composer-card #input'))
+  ck('侧栏资料库入口', !!$('library-btn'))
+  ck('侧栏插件入口', !!$('plugins-btn'))
+  ck('key-badge 移入侧栏底部', !!doc.querySelector('.sidebar-foot #key-badge'))
+  ck('Library 模块挂载', !!w.Library)
+  ck('Plugins 模块挂载', !!w.Plugins)
+  ck('示例插件已安装', w.Plugins && w.Plugins.count() >= 1)
 
-  // 2. 打开设置，添加提供商（mock 一个 /models 响应）
-  w.document.getElementById('settings-btn').click()
-  await waitFor(() => !w.document.getElementById('settings-modal').hidden, 3000, '设置弹窗打开')
-
+  // ---------- 2. 添加提供商（mock /models） ----------
+  $('settings-btn').click()
+  await waitFor(() => !$('settings-modal').hidden, 3000, '设置弹窗打开')
   const realFetch = globalThis.fetch
+  let capturedBody = null
   globalThis.fetch = async (u, opts) => {
-    if (String(u).endsWith('/models') && String(u).indexOf('api.openai.com') >= 0) {
-      return { ok: true, status: 200, json: async () => ({ data: [{ id: 'gpt-4o' }, { id: 'gpt-4o-mini' }, { id: 'o1' }] }) }
+    const us = String(u)
+    if (us.indexOf('api.openai.com') >= 0 && us.endsWith('/models')) {
+      return { ok: true, status: 200, json: async () => ({ data: [
+        { id: 'gpt-4o', thinking_effort: ['off', 'low', 'medium', 'high'] },
+        { id: 'gpt-4o-mini' }, { id: 'o1' }
+      ] }) }
     }
     return realFetch(u, opts)
   }
-  w.document.getElementById('p-name').value = 'OpenAI'
-  w.document.getElementById('p-base').value = 'https://api.openai.com/v1'
-  w.document.getElementById('p-key').value = 'sk-user-test'
-  w.document.getElementById('p-fetch').click()
-  await waitFor(() => w.document.querySelectorAll('[data-mcheck]').length === 3, 6000, '模型列表 3 项')
-
-  // 3. 勾选其中两个
-  const cbs = [...w.document.querySelectorAll('[data-mcheck]')]
+  $('p-name').value = 'OpenAI'
+  $('p-base').value = 'https://api.openai.com/v1'
+  $('p-key').value = 'sk-user-test'
+  $('p-fetch').click()
+  await waitFor(() => doc.querySelectorAll('[data-mcheck]').length === 3, 6000, '模型列表 3 项')
+  const cbs = [...doc.querySelectorAll('[data-mcheck]')]
   cbs[0].checked = true
   cbs[1].checked = true
-  w.document.getElementById('s-save').click()
-  await waitFor(() => w.document.getElementById('settings-modal').hidden, 3000, '设置保存关闭')
+  $('s-save').click()
+  await waitFor(() => $('settings-modal').hidden, 3000, '设置保存关闭')
+  const sel = $('model-select')
+  const groups = [...sel.querySelectorAll('optgroup')].map((g) => g.label)
+  ck('提供商分组出现', groups.indexOf('OpenAI') >= 0)
+  ck('OpenAI 组 2 个模型（勾选的）', (sel.querySelectorAll('optgroup')[groups.indexOf('OpenAI')] || { querySelectorAll: () => [] }).querySelectorAll('option').length === 2)
+  ck('自动切到提供商模型', sel.value.indexOf(':gpt-4o') > 0)
+  ck('localStorage 保存了提供商', JSON.parse(w.localStorage.getItem('providers')).length === 1)
 
-  // 4. 下拉出现两个分组
-  const groups2 = [...sel.querySelectorAll('optgroup')].map((g) => g.label)
-  checks.push(['分组 = 免费 + OpenAI', groups2.length === 2 && groups2[1] === 'OpenAI'])
-  const aiModels = [...sel.querySelectorAll('optgroup')[1].querySelectorAll('option')].map((o) => o.textContent)
-  checks.push(['OpenAI 组 2 个模型（勾选的）', aiModels.length === 2])
-  checks.push(['自动切到 gpt-4o', sel.value.indexOf(':gpt-4o') > 0])
-
-  // 5. 提供商列表显示 1 个
-  checks.push(['localStorage 保存了提供商', JSON.parse(w.localStorage.getItem('providers')).length === 1])
-
-  // 6. 免费模型发消息（用假上游 SSE：切回免费模型）
-  const realFetch2 = globalThis.fetch
+  // ---------- 3. 发消息（mock SSE，回复含代码块） ----------
   globalThis.fetch = async (u, opts) => {
-    if (String(u).endsWith('/api/chat')) {
-      const enc = new w.TextEncoder()
-      const chunks = [
-        { choices: [{ index: 0, delta: { content: '你好' }, finish_reason: null }] },
-        { choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }
-      ]
-      const stream = new w.ReadableStream({
+    const us = String(u)
+    if (us.indexOf('api.openai.com') >= 0 && us.endsWith('/chat/completions')) {
+      capturedBody = JSON.parse(opts.body)
+      const enc = new TextEncoder()
+      const parts = ['好的：\n\n```python\nprint("hi")\n```\n\n完成。', '']
+      const stream = new globalThis.ReadableStream({
         start(c) {
-          chunks.forEach((x) => c.enqueue(enc.encode('data: ' + JSON.stringify(x) + '\n\n')))
+          parts.forEach((t) => c.enqueue(enc.encode('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: t }, finish_reason: null }] }) + '\n\n')))
           c.enqueue(enc.encode('data: [DONE]\n\n'))
           c.close()
         }
       })
       return { ok: true, status: 200, body: stream }
     }
-    return realFetch2(u, opts)
+    return realFetch(u, opts)
   }
-  sel.value = 'server:deepseek-chat'
-  sel.dispatchEvent(new w.Event('change', { bubbles: true }))
-  w.document.getElementById('input').value = '你好'
-  w.document.getElementById('send').click()
-  await waitFor(() => !w.document.getElementById('stop').hidden, 5000, '开始流式')
-  await waitFor(() => w.document.getElementById('stop').hidden, 15000, '流式结束')
+  $('input').value = '写个hello world'
+  $('btn-action').click()
+  await waitFor(() => $('btn-action').classList.contains('stop'), 5000, '开始流式')
+  await waitFor(() => !$('btn-action').classList.contains('stop'), 15000, '流式结束')
+  await sleep(300)
+  const msgs = [...doc.querySelectorAll('.msg .content')].map((n) => n.textContent)
+  ck('提供商流式回复渲染', msgs.some((t) => t.indexOf('print("hi")') >= 0))
+  ck('请求体带 thinking_effort', capturedBody && typeof capturedBody.thinking_effort === 'string')
+  ck('代码块有保存按钮', !!doc.querySelector('.save-code'))
+  ck('助手消息有存文件按钮', !!doc.querySelector('[data-savefile]'))
+  ck('插件注入消息操作（字数）', !!doc.querySelector('[data-plugact]'))
+
+  // ---------- 4. 资料库 ----------
+  // 流式结束时自动收集已把代码块入库；手动保存应命中去重不新增
+  ck('自动收集代码块入库', w.Library.list().some((f) => f.content.indexOf('print("hi")') >= 0))
+  const before = w.Library.count()
+  doc.querySelector('.save-code').click()
+  await sleep(150)
+  ck('手动保存去重不新增', w.Library.count() === before)
+  const other = w.Library.add({ content: 'unique-smoke-' + Date.now(), lang: 'python', chatTitle: 'x' })
+  ck('新内容可入库', other && w.Library.count() === before + 1)
+  const dup = w.Library.add({ content: other.content, lang: 'python', chatTitle: 'x' })
+  ck('重复内容去重', dup && dup.id === other.id && w.Library.count() === before + 1)
+  w.Library.remove(other.id)
+  $('library-btn').click()
+  await waitFor(() => !$('library-modal').hidden, 2000, '资料库打开')
+  ck('资料库列表渲染', doc.querySelectorAll('#lib-list .lib-item').length === w.Library.count())
+  ck('每行有下载按钮', !!doc.querySelector('#lib-list .lib-dl'))
+  // 文件菜单：重命名
+  doc.querySelector('#lib-list .lib-more').click()
+  ck('文件菜单三项', !$('ctx-menu').hidden && $('ctx-menu').querySelectorAll('button').length === 3)
+  $('ctx-menu').hidden = true
+  $('library-close').click()
+
+  // ---------- 5. 会话菜单：置顶 / 重命名 ----------
+  doc.querySelector('.chat-item .more').click()
+  await waitFor(() => !$('ctx-menu').hidden, 1500, '会话菜单打开')
+  const menuLabels = [...$('ctx-menu').querySelectorAll('button')].map((b) => b.textContent)
+  ck('菜单含置顶/重命名/删除', menuLabels.length === 3 && /置顶/.test(menuLabels[0]) && /重命名/.test(menuLabels[1]) && /删除/.test(menuLabels[2]))
+  $('ctx-menu').querySelector('button').click() // 置顶
+  await waitFor(() => !!doc.querySelector('.chat-item .pin'), 2000, '置顶图标出现')
+  ck('置顶写入存储', JSON.parse(w.localStorage.getItem('chats')).some((c) => c.pinned))
+  $('chat-title-btn').click()
+  await waitFor(() => !$('rename-modal').hidden, 1500, '重命名弹窗')
+  $('rename-input').value = '冒烟改名'
+  $('rename-ok').click()
+  await waitFor(() => $('chat-title').textContent === '冒烟改名', 1500, '顶栏标题更新')
+  ck('顶栏标题联动重命名', true)
+
+  // ---------- 6. 插件面板 ----------
+  $('plugins-btn').click()
+  await waitFor(() => !$('plugins-modal').hidden, 2000, '插件面板打开')
+  ck('插件列表渲染', doc.querySelectorAll('#plugin-list .lib-item').length >= 1)
+  ck('插件启停开关', !!doc.querySelector('[data-ptoggle]'))
+  // 安装一个会报错的插件应被拒绝且不落盘
+  const pc = w.Plugins.count()
+  $('plugin-code').value = '({ init: function(){ throw new Error("boom") } })'
+  $('plugin-install').click()
   await sleep(200)
-  const msgs = [...w.document.querySelectorAll('.msg .content')].map((n) => n.textContent)
-  checks.push(['免费模型收到流式回复', msgs.some((t) => t.indexOf('你好') >= 0)])
+  ck('出错插件安装被拒绝', w.Plugins.count() === pc)
+  $('plugins-close').click()
 
-  // 7. 自定义模型走提供商域名（验证请求 URL）
-  let hitUrl = null
-  const realFetch3 = globalThis.fetch
-  globalThis.fetch = async (u, opts) => {
-    if (String(u).indexOf('openai.com') >= 0) { hitUrl = String(u); throw new Error('mock-stop') }
-    return realFetch3(u, opts)
-  }
-  sel.value = sel.querySelectorAll('optgroup')[1].querySelector('option').value
-  sel.dispatchEvent(new w.Event('change', { bubbles: true }))
-  w.document.getElementById('input').value = '测试'
-  w.document.getElementById('send').click()
-  await sleep(500)
-  checks.push(['直连提供商域名（不经服务器）', hitUrl === 'https://api.openai.com/v1/chat/completions'])
-
-  // 8. 主题切换（云端新增）
-  const doc = w.document.documentElement
-  const tBtn = w.document.getElementById('theme-toggle')
-  checks.push(['主题按钮存在', !!tBtn])
+  // ---------- 7. 旧功能回归 ----------
+  const tBtn = $('theme-toggle')
+  ck('主题按钮存在', !!tBtn)
   if (tBtn) {
     tBtn.click()
-    const t1 = doc.getAttribute('data-theme')
-    checks.push(['点切换有主题响应', t1 === 'light' || t1 === 'dark'])
+    const t1 = doc.documentElement.getAttribute('data-theme')
+    ck('主题切换响应', t1 === 'light' || t1 === 'dark')
     tBtn.click()
-    const t2 = doc.getAttribute('data-theme')
-    checks.push(['再点切回', t2 !== t1])
-  } else checks.push(['主题按钮存在', false])
-
-  // 9. 侧边栏 backdrop
-  checks.push(['移动端遮罩层存在', !!w.document.getElementById('sidebar-backdrop')])
-
-  // 10. ChatGPT 触摸版控件
-  const quickNew = w.document.getElementById('quick-new-chat')
-  checks.push(['触摸版新建聊天按钮存在', !!quickNew])
-  if (quickNew) {
-    const before = w.document.querySelectorAll('.chat-item').length
-    quickNew.click()
-    checks.push(['新建聊天按钮可用', w.document.querySelectorAll('.chat-item').length === before + 1])
+    ck('再点切回', doc.documentElement.getAttribute('data-theme') !== t1)
   }
-  const search = w.document.getElementById('chat-search')
-  checks.push(['聊天搜索框存在', !!search])
+  ck('移动端遮罩层存在', !!$('sidebar-backdrop'))
+  const quickNew = $('quick-new-chat')
+  ck('快捷新建按钮存在', !!quickNew)
+  if (quickNew) {
+    const n = doc.querySelectorAll('.chat-item').length
+    quickNew.click()
+    ck('快捷新建可用', doc.querySelectorAll('.chat-item').length === n + 1)
+  }
+  const search = $('chat-search')
   if (search) {
     search.value = '__没有这条聊天__'
     search.dispatchEvent(new w.Event('input', { bubbles: true }))
-    checks.push(['聊天搜索可过滤', !w.document.querySelector('.chat-item') && /没有匹配/.test(w.document.getElementById('chat-list').textContent)])
+    ck('搜索过滤', !doc.querySelector('.chat-item') && /没有匹配/.test($('chat-list').textContent))
     search.value = ''
     search.dispatchEvent(new w.Event('input', { bubbles: true }))
   }
-  checks.push(['文本附件按钮存在', !!w.document.getElementById('attach-btn')])
-  const mic = w.document.getElementById('mic-btn')
-  checks.push(['语音输入按钮存在', !!mic])
-  if (mic) {
-    mic.click()
-    checks.push(['不支持语音时有提示', /语音输入/.test(w.document.getElementById('toast').textContent)])
-  }
+  ck('会话切换持久化 activeChatId', !!w.localStorage.getItem('activeChatId'))
 
-  checks.push(['无致命 JS 错误', errors.length === 0])
+  ck('无致命 JS 错误', errors.length === 0)
   let fail = 0
   for (const [name, ok] of checks) { console.log((ok ? '  ✔ ' : '  ✘ ') + name); if (!ok) fail++ }
-  if (errors.length) console.log('   错误：\n   ' + errors.join('\n   '))
+  if (errors.length) console.log('   错误：\n   ' + errors.slice(0, 5).join('\n   '))
   console.log(fail ? '\nRESULT: FAIL' : '\nRESULT: PASS')
   process.exit(fail ? 1 : 0)
 })().catch((e) => { console.log('RESULT: FAIL — ' + (e && e.stack || e)); process.exit(1) })

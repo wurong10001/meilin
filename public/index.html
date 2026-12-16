@@ -27,6 +27,14 @@
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><path d="M8 1.5v13M1.5 8h13" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/></svg>
             <span>新建对话</span>
           </button>
+          <button id="library-btn" class="btn-entry">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M2 3.5h4.2l1.3 1.8H14v7.2a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3.5Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>
+            <span>资料库</span><span id="library-count" class="entry-count"></span>
+          </button>
+          <button id="plugins-btn" class="btn-entry">
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M6.5 1.8v2.4M9.5 1.8v2.4M2.5 6.4h2.4M11.1 6.4h2.4" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><rect x="4.9" y="4.2" width="6.2" height="6.2" rx="1.6" stroke="currentColor" stroke-width="1.5"/><path d="M8 10.4v2.2a1.8 1.8 0 0 0 1.8 1.8" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+            <span>插件</span><span id="plugins-count" class="entry-count"></span>
+          </button>
         </div>
         <label class="chat-search">
           <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="m13 13 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
@@ -34,6 +42,7 @@
         </label>
         <nav id="chat-list" class="chat-list"></nav>
         <div class="sidebar-foot">
+          <div id="key-badge" class="key-badge" title="服务器端 API Key 状态">未连接</div>
           <button id="settings-btn" class="btn-foot">
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="2.2" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.2v1.6M8 13.2v1.6M1.2 8h1.6M13.2 8h1.6M3.3 3.3l1.1 1.1M11.6 11.6l1.1 1.1M12.7 3.3l-1.1 1.1M4.4 11.6l-1.1 1.1" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
             <span>设置</span>
@@ -48,53 +57,58 @@
           <button id="open-sidebar" class="btn-icon menu-btn" aria-label="打开侧边栏">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none"><path d="M2 4.5h14M2 9h14M2 13.5h14" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
           </button>
-          <div class="model-wrap">
-            <select id="model-select" title="选择模型"></select>
+          <button id="chat-title-btn" class="chat-title-btn" type="button" title="点击重命名对话">
+            <span id="chat-title" class="chat-title">Meilin</span>
+            <svg class="title-caret" width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <div class="topbar-right">
+            <button id="quick-new-chat" class="btn-icon quick-new-chat" type="button" aria-label="新建对话" title="新建对话">
+              <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 14.8 5 11l8.7-8.7a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L8 14l-4 1Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m12.5 3.5 4 4" stroke="currentColor" stroke-width="1.6"/></svg>
+            </button>
+            <button id="theme-toggle" class="btn-icon theme-toggle" type="button" aria-label="切换到浅色主题" title="切换主题">
+              <svg class="theme-sun" width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="3.5" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.8v2M10 16.2v2M18.2 10h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <svg class="theme-moon" width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.8 12.4A7.4 7.4 0 0 1 7.6 3.2a7.5 7.5 0 1 0 9.2 9.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+            </button>
           </div>
-          <button id="theme-toggle" class="btn-icon theme-toggle" type="button" aria-label="切换到浅色主题" title="切换主题">
-            <svg class="theme-sun" width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="10" cy="10" r="3.5" stroke="currentColor" stroke-width="1.6"/><path d="M10 1.8v2M10 16.2v2M18.2 10h-2M3.8 10h-2m14-5.8-1.4 1.4M5.6 14.4l-1.4 1.4m11.6 0-1.4-1.4M5.6 5.6 4.2 4.2" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-            <svg class="theme-moon" width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M16.8 12.4A7.4 7.4 0 0 1 7.6 3.2a7.5 7.5 0 1 0 9.2 9.2Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
-          </button>
-          <div id="key-badge" class="key-badge" title="服务器端 API Key 状态">未连接</div>
-          <button id="quick-new-chat" class="btn-icon quick-new-chat" type="button" aria-label="新建对话" title="新建对话">
-            <svg width="19" height="19" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M4 14.8 5 11l8.7-8.7a1.4 1.4 0 0 1 2 0l1 1a1.4 1.4 0 0 1 0 2L8 14l-4 1Z" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="m12.5 3.5 4 4" stroke="currentColor" stroke-width="1.6"/></svg>
-          </button>
         </header>
 
         <div id="messages" class="messages"></div>
 
         <div class="composer">
-          <div class="composer-chips">
-            <div class="effort-anchor">
-              <button id="effort-chip" class="effort-chip" type="button" aria-haspopup="dialog" aria-expanded="false">
-                <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8a6.2 6.2 0 0 0-1.5 12.2l1-1.1a4.5 4.5 0 1 1 2.9-4.9l1 1.1A6.2 6.2 0 0 0 8 1.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="9.3" r="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.6V9.3M8 10.9v1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
-                <span id="effort-chip-label">中等</span>
-              </button>
-              <div id="effort-popover" class="effort-popover" role="dialog" aria-label="思考强度" hidden>
-                <div class="effort-popover-head">
-                  <span>思考强度</span>
-                  <button id="effort-popover-close" class="effort-popover-close" type="button" aria-label="关闭">✕</button>
-                </div>
-                <div class="effort-slider-wrap">
-                  <span class="effort-end">关闭</span>
-                  <input id="s-thinking" type="range" min="0" max="3" step="1" aria-label="思考强度">
-                  <span id="s-thinking-label" class="effort-end">中等</span>
-                </div>
-                <div class="effort-ticks" id="effort-ticks"></div>
-                <div class="effort-foot">控制模型思考深度，越高越慢也越深</div>
-              </div>
-            </div>
-            <div class="composer-chip-row" hidden><div class="composer-chip-text">思考强度</div></div>
-          </div>
-          <div class="input-wrap">
-            <button id="attach-btn" class="composer-btn" type="button" aria-label="添加文本附件" title="添加文本附件">
-              <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
-            </button>
-            <input id="attachment-input" type="file" accept=".txt,.md,.markdown,.js,.ts,.tsx,.jsx,.json,.css,.html,.py,.csv,.xml,.yaml,.yml,.java,.c,.cpp,.h,.rs,.go,.sh" hidden />
+          <div class="composer-card">
             <textarea id="input" rows="1" placeholder="发送消息"></textarea>
-            <button id="btn-action" class="btn-send" type="button" aria-label="发送" title="发送">
-              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" id="btn-action-icon"><path d="M2.5 8h10M9 4.5L12.5 8 9 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            </button>
+            <input id="attachment-input" type="file" accept=".txt,.md,.markdown,.js,.ts,.tsx,.jsx,.json,.css,.html,.py,.csv,.xml,.yaml,.yml,.java,.c,.cpp,.h,.rs,.go,.sh" hidden />
+            <div class="composer-row">
+              <button id="attach-btn" class="composer-btn" type="button" aria-label="添加文本附件" title="添加文本附件">
+                <svg width="20" height="20" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M10 4v12M4 10h12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
+              </button>
+              <div class="model-chip">
+                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6.2" stroke="currentColor" stroke-width="1.5"/><path d="M1.8 8h12.4M8 1.8c1.9 1.9 2.7 4 2.7 6.2S9.9 12.3 8 14.2C6.1 12.3 5.3 10.2 5.3 8s.8-4.3 2.7-6.2Z" stroke="currentColor" stroke-width="1.3"/></svg>
+                <select id="model-select" title="选择模型" aria-label="选择模型"></select>
+              </div>
+              <div class="effort-anchor">
+                <button id="effort-chip" class="effort-chip" type="button" aria-haspopup="dialog" aria-expanded="false">
+                  <svg width="15" height="15" viewBox="0 0 16 16" fill="none" aria-hidden="true"><path d="M8 1.8a6.2 6.2 0 0 0-1.5 12.2l1-1.1a4.5 4.5 0 1 1 2.9-4.9l1 1.1A6.2 6.2 0 0 0 8 1.8Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8" cy="9.3" r="1.5" stroke="currentColor" stroke-width="1.5"/><path d="M8 5.6V9.3M8 10.9v1.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+                  <span id="effort-chip-label">中等</span>
+                </button>
+                <div id="effort-popover" class="effort-popover" role="dialog" aria-label="思考强度" hidden>
+                  <div class="effort-popover-head">
+                    <span>思考强度</span>
+                    <button id="effort-popover-close" class="effort-popover-close" type="button" aria-label="关闭">✕</button>
+                  </div>
+                  <div class="effort-slider-wrap">
+                    <span class="effort-end">关闭</span>
+                    <input id="s-thinking" type="range" min="0" max="3" step="1" aria-label="思考强度">
+                    <span id="s-thinking-label" class="effort-end">中等</span>
+                  </div>
+                  <div class="effort-ticks" id="effort-ticks"></div>
+                  <div class="effort-foot">控制模型思考深度，越高越慢也越深</div>
+                </div>
+              </div>
+              <button id="btn-action" class="btn-send" type="button" aria-label="发送" title="发送">
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" id="btn-action-icon"><path d="M2.5 8h10M9 4.5L12.5 8 9 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
+            </div>
           </div>
           <div class="composer-hint">AI 可能会出错，请核实重要信息。</div>
         </div>
@@ -132,6 +146,10 @@
          <section class="sec general-theme">
            <h3>通用</h3>
            <div class="theme-setting">
+            <div class="theme-label"><span>自动收集代码块</span><small>AI 回复完成后，把其中的代码块自动存入资料库</small></div>
+            <label class="switch"><input id="s-libauto" type="checkbox"><span class="sw-track"></span></label>
+          </div>
+          <div class="theme-setting">
              <div class="theme-label">
                <span>外观</span>
                <small>选择界面配色</small>
@@ -182,6 +200,88 @@
       </div>
     </div>
 
+    <!-- 资料库弹窗 -->
+    <div id="library-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="library-title" hidden>
+      <div class="modal-mask"></div>
+      <div class="modal-body lib-body">
+        <header class="modal-head">
+          <h2 id="library-title">资料库</h2>
+          <button id="library-close" class="btn-icon" aria-label="关闭资料库">✕</button>
+        </header>
+        <div class="lib-toolbar">
+          <label class="chat-search lib-search">
+            <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" stroke="currentColor" stroke-width="1.6"/><path d="m13 13 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+            <input id="lib-search" type="search" placeholder="搜索文件" autocomplete="off" />
+          </label>
+          <select id="lib-filter" class="lib-filter" aria-label="按类型筛选">
+            <option value="">全部类型</option>
+            <option value="code">代码</option>
+            <option value="markdown">Markdown</option>
+            <option value="text">文本</option>
+          </select>
+        </div>
+        <div id="lib-list" class="lib-list"></div>
+      </div>
+    </div>
+
+    <!-- 文件预览弹窗 -->
+    <div id="file-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="file-title" hidden>
+      <div class="modal-mask"></div>
+      <div class="modal-body file-body">
+        <header class="modal-head">
+          <h2 id="file-title" class="file-name">文件</h2>
+          <button id="file-close" class="btn-icon" aria-label="关闭预览">✕</button>
+        </header>
+        <pre id="file-view" class="file-view"></pre>
+        <div class="file-actions">
+          <button id="file-download" class="btn-primary">下载</button>
+          <button id="file-copy" class="btn-line">复制内容</button>
+          <button id="file-rename" class="btn-line">重命名</button>
+          <button id="file-delete" class="btn-danger">删除</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 插件管理弹窗 -->
+    <div id="plugins-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="plugins-title" hidden>
+      <div class="modal-mask"></div>
+      <div class="modal-body lib-body">
+        <header class="modal-head">
+          <h2 id="plugins-title">插件</h2>
+          <button id="plugins-close" class="btn-icon" aria-label="关闭插件">✕</button>
+        </header>
+        <div id="plugin-list" class="lib-list"></div>
+        <div class="plugin-add">
+          <h3>导入插件</h3>
+          <textarea id="plugin-code" rows="4" placeholder="粘贴插件 JS 代码，或选择 .js 文件" spellcheck="false"></textarea>
+          <div class="plugin-add-row">
+            <button id="plugin-file-btn" class="btn-line">选择 .js 文件</button>
+            <input id="plugin-file" type="file" accept=".js,.txt" hidden />
+            <button id="plugin-install" class="btn-primary">安装</button>
+          </div>
+          <div class="modal-note">插件代码在你本机浏览器里运行（实验功能），只能访问 Meilin 开放的接口；安装前请确认代码来源可信。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 重命名弹窗 -->
+    <div id="rename-modal" class="modal" role="dialog" aria-modal="true" aria-labelledby="rename-title" hidden>
+      <div class="modal-mask"></div>
+      <div class="modal-body" style="max-width: 420px;">
+        <header class="modal-head"><h2 id="rename-title">重命名</h2><button id="rename-close" class="btn-icon" aria-label="关闭">✕</button></header>
+        <div class="modal-form" style="padding: 20px 18px;">
+          <input id="rename-input" type="text" maxlength="60" placeholder="名称" style="width:100%;margin-bottom:18px;" />
+          <div class="modal-actions" style="justify-content: flex-end;">
+            <button id="rename-cancel" class="btn-primary" style="background: var(--bg-soft); color: var(--fg); border-color: var(--border);">取消</button>
+            <button id="rename-ok" class="btn-primary">确定</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 会话/文件 上下文菜单 -->
+    <div id="ctx-menu" class="ctx-menu" role="menu" hidden></div>
+
     <div id="toast" class="toast"></div>
 
     <script src="/markdown.js"></script>
@@ -216,6 +316,8 @@
         document.head.appendChild(s);
       })();
     </script>
+    <script src="/library.js"></script>
+    <script src="/plugins.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

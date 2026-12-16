@@ -80,6 +80,9 @@ async function apiChat(request, cfg) {
     stream: true
   }
   if (payload.max_tokens) body.max_tokens = payload.max_tokens
+  // 思考强度透传（前端与上游字段名一致；无效值不传，避免严格校验的上游报 400）
+  const EFFORTS = ['off', 'low', 'medium', 'high']
+  if (EFFORTS.includes(payload.thinking_effort)) body.thinking_effort = payload.thinking_effort
 
   let upstream
   try {
