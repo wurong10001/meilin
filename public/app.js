@@ -1821,8 +1821,7 @@
       btn.textContent = b.label
       btn.title = b.title || ''
       btn.onclick = function () { try { b.onClick && b.onClick() } catch (e) { toast('插件出错：' + e.message) } }
-      // 插到模型/强度选择器之前，保持「强度 + 发送」在右端紧贴
-      row.insertBefore(btn, row.querySelector('.model-chip') || $('btn-action'))
+      row.insertBefore(btn, $('btn-action'))
     })
   }
 

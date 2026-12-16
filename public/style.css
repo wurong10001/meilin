@@ -1714,9 +1714,7 @@ pre.code {
   color: var(--muted); font-size: 13.5px; flex: none;
 }
 .effort-chip:hover { background: var(--bg-hover); color: var(--fg); }
-/* 思考强度选择器靠右、紧贴发送按钮 */
-.composer-row .model-chip { margin-left: auto; }
-.composer-row .btn-send { margin-left: 0; }
+.composer-row .btn-send { margin-left: auto; }
 .composer-btn { display: inline-grid; }
 
 /* ---------- 上下文菜单 ---------- */
