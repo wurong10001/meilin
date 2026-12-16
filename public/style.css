@@ -858,9 +858,9 @@ button:disabled { cursor: not-allowed; }
   width: fit-content;
   margin: 0 auto 14px;
   color: var(--accent);
-  font-size: 16px;
+  font-size: 30px;
   font-weight: 700;
-  letter-spacing: 0.02em;
+  letter-spacing: -0.01em;
   animation: brand-in 0.5s var(--ease-out) both;
 }
 .brand-wordmark { text-transform: lowercase; }
@@ -957,7 +957,7 @@ button:disabled { cursor: not-allowed; }
   .key-badge { flex: none; max-width: 104px; }
   .msg { animation-duration: 0.22s; }
   .msg.user .body { max-width: calc(100% - 40px); }
-  .empty::before { width: 44px; height: 44px; margin-bottom: 16px; border-radius: 14px; }
+  .empty::before { font-size: 26px; margin-bottom: 16px; }
   .modal-body { animation-name: sheet-in; }
 }
 
@@ -992,7 +992,7 @@ button:disabled { cursor: not-allowed; }
   display: flex;
   align-items: center;
   min-width: 0;
-  font-size: 16px;
+  font-size: 19px;
   font-weight: 650;
   letter-spacing: -0.02em;
 }
@@ -1072,7 +1072,7 @@ button:disabled { cursor: not-allowed; }
   }
   #sidebar-backdrop { background: rgba(0,0,0,0.42); }
   .sidebar-head { padding: 10px 12px 8px 16px; }
-  .sidebar-brand { font-size: 18px; }
+  .sidebar-brand { font-size: 20px; }
   .sidebar-actions { padding: 4px 12px 8px; }
   .sidebar-actions .btn-new {
     min-height: 44px;
@@ -1714,7 +1714,9 @@ pre.code {
   color: var(--muted); font-size: 13.5px; flex: none;
 }
 .effort-chip:hover { background: var(--bg-hover); color: var(--fg); }
-.composer-row .btn-send { margin-left: auto; }
+/* 思考强度选择器靠右、紧贴发送按钮 */
+.composer-row .model-chip { margin-left: auto; }
+.composer-row .btn-send { margin-left: 0; }
 .composer-btn { display: inline-grid; }
 
 /* ---------- 上下文菜单 ---------- */
