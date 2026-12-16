@@ -1332,3 +1332,33 @@ pre.code {
   opacity: 1;
   color: var(--accent) !important;
 }
+
+/* ---------- 确认/信息弹窗：屏幕正中心（覆盖移动端底部抽屉样式） ---------- */
+#confirm-modal.modal,
+#info-modal.modal {
+  place-items: center !important;
+  z-index: 60;
+}
+#confirm-modal .modal-body,
+#info-modal .modal-body {
+  width: min(86vw, 400px) !important;
+  max-width: min(86vw, 400px) !important;
+  border-radius: 18px !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-elevated) !important;
+  box-shadow: var(--shadow) !important;
+  max-height: 80vh !important;
+  margin: auto !important;
+  padding: 0 !important;
+}
+
+
+/* 确认弹窗居中动画 */
+#confirm-modal .modal-body,
+#info-modal .modal-body {
+  animation: center-pop 0.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@keyframes center-pop {
+  from { opacity: 0; transform: scale(0.92) translateY(8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
