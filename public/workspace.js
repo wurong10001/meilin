@@ -57,7 +57,7 @@
     div.className = 'wb-line wb-cmd'
     var prompt = document.createElement('span')
     prompt.className = 'wb-prompt'
-    prompt.textContent = cwd + ' ❯'
+    prompt.textContent = cwd + ' >'
     div.appendChild(prompt)
     var span = document.createElement('span')
     span.className = 'wb-cmd-text'
@@ -541,7 +541,7 @@
         out = await runCommand(text)
       } catch (e) {
         failed = true
-        out = '✗ ' + (e && e.message ? e.message : String(e))
+        out = '× ' + (e && e.message ? e.message : String(e))
       }
       if (failed) line(out, 'wb-err')
       else if (out) printLines(out)

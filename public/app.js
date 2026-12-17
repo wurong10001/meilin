@@ -1635,9 +1635,9 @@
       var toolSummary = toolCalls.map(function (tc) { return '工具调用：' + tc.name + ' ' + (tc.arguments || '') }).join('\n')
       if (toolSummary) {
         var toolBlock = document.createElement('div')
-        toolBlock.className = 'tool-block'
-        toolBlock.textContent = '\u2699\ufe0f ' + toolSummary
-        node.querySelector('.content').appendChild(toolBlock)
+      toolBlock.className = 'tool-block'
+      toolBlock.innerHTML = svgIcon('puzzle', 'tool-icon') + ' ' + toolSummary
+      node.querySelector('.content').appendChild(toolBlock)
         scrollToBottom()
       }
       var result = await requestChat(
