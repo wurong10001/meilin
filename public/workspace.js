@@ -68,14 +68,14 @@
   }
 
   function welcome() {
-    line('meilin 智能体 · 虚拟文件系统 /workspace（IndexedDB 本地持久化）', 'wb-title')
-    line('输入 help 查看命令；当前为智能体工作模式，聊天记录不受影响。', 'wb-dim')
+    line('meilin 工作模式 · 虚拟文件系统 /workspace（IndexedDB 本地持久化）', 'wb-title')
+    line('输入 help 查看命令；当前为工作模式，聊天记录不受影响。', 'wb-dim')
   }
 
   function ensureInit() {
     if (initPromise) return initPromise
     initPromise = (async function () {
-      if (!window.LightningFS) throw new Error('智能体依赖未加载（缺少 /vendor/workbench.js）')
+      if (!window.LightningFS) throw new Error('工作模式依赖未加载（缺少 /vendor/workbench.js）')
       fs = new window.LightningFS('meilin-workspace')
       pfs = fs.promises
       try { await pfs.mkdir(ROOT) } catch (e) {}

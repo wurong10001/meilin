@@ -327,7 +327,7 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   }
   ck('思考链展开规则解除高度限制', !!expandedRule && expandedRule.style.maxHeight === 'none')
 
-  // ---------- 8. 终端 / 智能体（侧滑面板 + 右上角弹簧按钮） ----------
+  // ---------- 8. 终端 / 工作模式（侧滑面板 + 右上角弹簧按钮） ----------
   globalThis.fetch = realFetch
   const crypto = require('node:crypto')
   const tmpRoot = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'meilin-smoke-git-'))
@@ -362,18 +362,18 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   $('mode-chip').click()
   await waitFor(() => !$('ctx-menu').hidden, 1500, '模式菜单打开')
   const modeLabels = [...$('ctx-menu').querySelectorAll('button')].map((b) => b.textContent)
-  ck('模式菜单含聊天/智能体两项', modeLabels.some((t) => /聊天模式/.test(t)) && modeLabels.some((t) => /智能体模式/.test(t)))
+  ck('模式菜单含聊天/工作模式两项', modeLabels.some((t) => /聊天模式/.test(t)) && modeLabels.some((t) => /工作模式/.test(t)))
   ck('模式菜单项带 SVG 图标', $('ctx-menu').querySelectorAll('svg').length >= 2)
   $('ctx-menu').querySelectorAll('button')[1].click()
   await waitFor(() => termBtn.classList.contains('show'), 1500, '右上角按钮滑入')
-  await waitFor(() => $('wb-output') && $('wb-output').textContent.includes('meilin 智能体'), 4000, '智能体初始化')
-  ck('智能体模式不自动打开终端面板（聊天输入框不被遮挡）', $('terminal-panel').hidden)
-  ck('智能体模式不隐藏聊天消息区（聊天布局保留）', !$('messages').hidden)
+  await waitFor(() => $('wb-output') && $('wb-output').textContent.includes('meilin 工作模式'), 4000, '工作模式初始化')
+  ck('工作模式不自动打开终端面板（聊天输入框不被遮挡）', $('terminal-panel').hidden)
+  ck('工作模式不隐藏聊天消息区（聊天布局保留）', !$('messages').hidden)
   ck('右上角按钮滑入（show）', termBtn.classList.contains('show'))
   ck('终端按钮默认是打开终端', termBtn.getAttribute('aria-label') === '打开终端')
-  ck('模式 chip 与终端按钮状态同步', $('mode-chip-label').textContent === '智能体')
+  ck('模式 chip 与终端按钮状态同步', $('mode-chip-label').textContent === '工作模式')
   ck('模式持久化到 settings', JSON.parse(w.localStorage.getItem('settings')).mode === 'workbench')
-  ck('聊天输入框保持可用（智能体模式仍可与 AI 对话）', $('input').placeholder === '发送消息' && $('btn-action').title === '发送')
+  ck('聊天输入框保持可用（工作模式仍可与 AI 对话）', $('input').placeholder === '发送消息' && $('btn-action').title === '发送')
 
   // 右上角按钮手动打开终端面板
   termBtn.click()
@@ -450,10 +450,10 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
     ck('pull 后新文件出现在工作区', true)
   }
 
-  // 右上角圆形按钮：关闭终端面板（模式仍是智能体）
+  // 右上角圆形按钮：关闭终端面板（模式仍是工作模式）
   termBtn.click()
   await waitFor(() => $('terminal-panel').hidden, 2000, '按钮关闭面板')
-  ck('右上角按钮关闭面板：按钮仍在（智能体模式）', termBtn.classList.contains('show') && $('mode-chip-label').textContent === '智能体')
+  ck('右上角按钮关闭面板：按钮仍在（工作模式）', termBtn.classList.contains('show') && $('mode-chip-label').textContent === '工作模式')
   ck('聊天布局完整', !$('messages').hidden && $('input').placeholder === '发送消息' && doc.querySelectorAll('.msg').length > 0)
   ck('聊天标题保持', $('chat-title').textContent === chatTitleBefore || $('chat-title').textContent.length > 0)
 
@@ -461,7 +461,7 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   $('mode-chip').click()
   await waitFor(() => !$('ctx-menu').hidden, 1500, '模式菜单打开2')
   $('ctx-menu').querySelectorAll('button')[0].click()
-  await waitFor(() => !doc.body.classList.contains('mode-workbench'), 2000, 'chip 退出智能体')
+  await waitFor(() => !doc.body.classList.contains('mode-workbench'), 2000, 'chip 退出工作模式')
   ck('模式 chip 切回聊天：按钮滑回屏幕外', !termBtn.classList.contains('show') && $('mode-chip-label').textContent === '聊天')
   gitSrv.server.close()
   try { fsMod.rmSync(tmpRoot, { recursive: true, force: true }) } catch (e) {}

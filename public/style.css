@@ -2107,7 +2107,7 @@ pre.code {
   margin-right: 6px;
 }
 
-/* ============ 模式切换：聊天 / 智能体 ============ */
+/* ============ 模式切换：聊天 / 工作模式 ============ */
 .mode-chip {
   display: inline-flex;
   align-items: center;
@@ -2128,7 +2128,7 @@ pre.code {
 .mode-ico-svg { width: 14px; height: 14px; flex: none; }
 .mode-caret { flex: none; color: var(--muted); }
 
-/* ============ 终端 / 智能体（全屏侧滑面板 + 右上角弹簧按钮） ============ */
+/* ============ 终端 / 工作模式（全屏侧滑面板 + 右上角弹簧按钮） ============ */
 .terminal-panel .terminal-body {
   display: flex;
   flex-direction: column;

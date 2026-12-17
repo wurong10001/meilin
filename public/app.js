@@ -35,7 +35,7 @@
       theme: 'system',
       thinkingEffort: 'medium', // 思考强度：off/low/medium/high
       libraryAuto: true,        // 自动收集 AI 回复中的代码块到资料库
-      mode: 'chat'              // 模式：chat（聊天）/ workbench（智能体：VFS + Git + 工具）
+      mode: 'chat'              // 模式：chat（聊天）/ workbench（工作模式：VFS + Git + 工具）
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -64,7 +64,7 @@
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
  }
- /* 智能体 AI 工具定义（工作模式下可被模型调用） */
+ /* 工作模式 AI 工具定义（工作模式下可被模型调用） */
  var WORKBENCH_TOOLS = [
    {
      type: "function",
@@ -141,7 +141,7 @@
    }
  ]
 
- /* 执行智能体工具调用 */
+ /* 执行工作模式工具调用 */
  async function runWorkbenchTool(toolCall) {
    var name = toolCall.function.name
    var args = {}
@@ -150,7 +150,7 @@
    var result
    try {
      if (!window.Workspace) {
-       result = '智能体未加载，无法调用工具'
+       result = '工作模式未加载，无法调用工具'
      } else if (name === 'readFile') {
        result = await window.Workspace.readFile(args.path)
      } else if (name === 'writeFile') {
@@ -344,14 +344,14 @@
     var el = $('chat-title')
     if (!el) return
     if (currentMode() === 'workbench') {
-      el.textContent = '智能体'
+      el.textContent = '工作模式'
       return
     }
     var c = activeChat()
     el.textContent = c ? (c.title || '新对话') : 'Meilin'
   }
 
-  /* ---------------- 模式：聊天 / 智能体 ---------------- */
+  /* ---------------- 模式：聊天 / 工作模式 ---------------- */
   function currentMode() {
     return state.settings.mode === 'workbench' ? 'workbench' : 'chat'
   }
@@ -359,7 +359,7 @@
   function updateModeChip() {
     var mode = currentMode()
     var label = $('mode-chip-label')
-    if (label) label.textContent = mode === 'workbench' ? '智能体' : '聊天'
+    if (label) label.textContent = mode === 'workbench' ? '工作模式' : '聊天'
     var ico = $('mode-chip-ico')
     if (ico) ico.innerHTML = svgIcon(mode === 'workbench' ? 'terminal' : 'chat', 'mode-ico-svg')
     var btn = $('mode-chip')
@@ -395,7 +395,7 @@
     var btn = $('terminal-btn')
     if (!btn) return
     var ico = $('terminal-btn-ico')
-    // show=智能体模式（按钮可见）；图标根据面板是否打开区分
+    // show=工作模式（按钮可见）；图标根据面板是否打开区分
     var panelOpen = terminalPanelOpen
     if (ico) ico.innerHTML = svgIcon(panelOpen ? 'chat' : 'terminal', 'terminal-orb-svg')
     btn.setAttribute('aria-label', panelOpen ? '返回聊天' : '打开终端')
@@ -433,13 +433,13 @@
     }
   }
 
-  /** 应用当前模式：聊天模式保持原样；智能体模式保留聊天界面，AI 可调用工具，
+  /** 应用当前模式：聊天模式保持原样；工作模式保留聊天界面，AI 可调用工具，
    *  终端面板不自动打开，由右上角按钮手动开关（避免遮挡聊天输入框） */
   function applyMode(animate) {
     var mode = currentMode()
     var isWorkbench = mode === 'workbench'
     document.body.classList.toggle('mode-workbench', isWorkbench)
-    // 智能体模式下不自动打开终端面板，保持聊天界面完整可用
+    // 工作模式下不自动打开终端面板，保持聊天界面完整可用
     applyTerminalOrb(isWorkbench, !!animate)
     updateModeChip()
     updateChatTitle()
@@ -466,7 +466,7 @@
       scrollToBottom()
       inputEl.focus()
     } else {
-      // 智能体模式：保持聊天界面，不自动打开终端面板，用户可随时通过右上角按钮手动打开
+      // 工作模式：保持聊天界面，不自动打开终端面板，用户可随时通过右上角按钮手动打开
       inputEl.focus()
     }
   }
@@ -479,8 +479,8 @@
       ti.value = ''
       try { ti.focus() } catch (e) {}
     }
-    if (!window.Workspace) { toast('智能体未加载'); return }
-    try { await window.Workspace.exec(text) } catch (e) { toast('智能体出错：' + (e && e.message || e)) }
+    if (!window.Workspace) { toast('工作模式未加载'); return }
+    try { await window.Workspace.exec(text) } catch (e) { toast('工作模式出错：' + (e && e.message || e)) }
     if (ti && currentMode() === 'workbench') ti.focus()
   }
 
@@ -2410,7 +2410,7 @@
         var cur = currentMode()
         showCtxMenu(modeBtn, [
           { icon: 'chat', label: '聊天模式' + (cur === 'chat' ? '（当前）' : ''), fn: function () { setMode('chat') } },
-          { icon: 'terminal', label: '智能体模式' + (cur === 'workbench' ? '（当前）' : ''), fn: function () { setMode('workbench') } }
+          { icon: 'terminal', label: '工作模式' + (cur === 'workbench' ? '（当前）' : ''), fn: function () { setMode('workbench') } }
         ])
       }
     }
