@@ -1164,7 +1164,15 @@
   }
 
   function scrollToBottom() {
-    requestAnimationFrame(function () { messagesEl.scrollTop = messagesEl.scrollHeight })
+    requestAnimationFrame(function () {
+      // 只有当用户已经在底部附近（距离底部 < 100px）时才自动滚动到底部
+      // 这样用户向上滚动查看历史时不会被强制拉回底部
+      var threshold = 100
+      var atBottom = messagesEl.scrollHeight - messagesEl.scrollTop - messagesEl.clientHeight < threshold
+      if (atBottom) {
+        messagesEl.scrollTop = messagesEl.scrollHeight
+      }
+    })
   }
 
   function autoGrow() {
