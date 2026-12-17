@@ -2249,7 +2249,7 @@ pre.code {
   border: 1px solid var(--border-strong);
   color: var(--fg);
   box-shadow: var(--shadow);
-  z-index: 60;
+  z-index: 30;
   transform: translateX(120%);
   pointer-events: none;
   will-change: transform;
