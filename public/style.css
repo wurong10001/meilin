@@ -1369,8 +1369,8 @@ pre.code {
 }
 
 .thinking-complete .thinking-content.expanded {
-  max-height: 2400px;
-  overflow-y: auto;
+  max-height: none;
+  overflow: visible;
 }
 
 /* 展开/折叠的箭头旋转 */
