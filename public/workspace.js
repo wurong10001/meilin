@@ -599,6 +599,13 @@
       var args = [path]
       if (recursive) args.push('-r')
       return await cmdRm(args)
+    },
+    mkdir: async function (path) {
+      await ensureInit()
+      if (!path) throw new Error('缺少目录路径')
+      var p = normalizePath(path)
+      await pfs.mkdir(p, { recursive: true })
+      return '已创建目录 ' + p
     }
   }
 

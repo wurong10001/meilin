@@ -128,6 +128,20 @@
    {
      type: "function",
      function: {
+       name: "mkdir",
+       description: "创建目录（支持多级嵌套）",
+       parameters: {
+         type: "object",
+         properties: {
+           path: { type: "string", description: "目录路径" }
+         },
+         required: ["path"]
+       }
+     }
+   },
+   {
+     type: "function",
+     function: {
        name: "bing_search",
        description: "使用 Bing 搜索网络内容，返回结构化结果",
        parameters: {
