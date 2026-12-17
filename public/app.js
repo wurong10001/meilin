@@ -1464,7 +1464,17 @@
     sys += '\n\n重要：直接给出最终答案，不要输出任何内部标签（如 <|channel|> <|analysis|> <assistant> 等），不要输出你的思考过程或分析笔记。'
     arr.push({ role: 'system', content: sys })
     chat.messages.forEach(function (m) {
-      // 回传历史时去掉思考段：思考链只用于展示，不该再塞回模型
+      // 工具消息：保留 tool_call_id 和 name，内容按需清洗
+      if (m.role === 'tool') {
+        arr.push({ role: 'tool', tool_call_id: m.tool_call_id, name: m.name, content: m.content })
+        return
+      }
+      // 助手消息如果有 tool_calls，保留 tool_calls 结构
+      if (m.tool_calls && m.tool_calls.length) {
+        arr.push({ role: 'assistant', content: m.content || null, tool_calls: m.tool_calls })
+        return
+      }
+      // 普通消息：去掉思考段
       var content = m.role === 'assistant' ? visibleText(sanitizeContent(m.content)) : sanitizeContent(m.content)
       if (content) arr.push({ role: m.role, content: content })
     })
