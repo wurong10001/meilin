@@ -82,3 +82,26 @@ npx wrangler dev
 此模式浏览器直连第三方域名，不经服务器；令牌只存在本机 localStorage。适合：
 - 本地部署的模型（Ollama `http://127.0.0.1:11434/v1`）
 - 不想配置 CF 环境变量的场景
+
+## 工作台模式（浏览器内 VFS / Git / MoonBit wasm）
+
+输入框行模型选择器旁的「聊天 ⇄ 工作台」按钮切换模式：**聊天模式保持原有 chatbot 行为**；工作台模式是独立环境，不显示聊天消息，输入框变成工作台命令输入框。
+
+工作台能力（全部在浏览器本地执行）：
+
+- **虚拟文件系统**：`/workspace`（LightningFS → IndexedDB 持久化），刷新后保留；`ls / cd / pwd / cat / write / echo > / mkdir / touch / rm` 等命令
+- **Git 增量缓存**：`git clone <url> [目录]`（浅克隆）、`git fetch`、`git pull`、`git status`、`git log`、`git remote`，基于 isomorphic-git，后续拉取只请求缺失对象
+- **MoonBit wasm32**：`sha1 <文本>` 与 `git hash-object <文件>` 由 MoonBit 编译的 SHA-1 模块计算（`moonbit/` → `public/wasm/sha1.wasm`）
+- 输出区可滚动（最多保留 600 行），输入框支持 ↑/↓ 命令历史
+
+**Git 代理**：浏览器同源限制通过 Worker 的 `/api/git-proxy/<host>/<path>` 转发（`isomorphic-git` 的 `corsProxy`），默认只允许白名单 `github.com,gitee.com,gitlab.com,codeberg.org`，且要求同源调用；可用 Worker 变量 `GIT_HOSTS`（逗号分隔）覆盖。**更新 `index.js` 后需要到 Cloudflare 重新部署 Worker**，否则线上工作台的 `git clone/fetch/pull` 会返回 404；其余 VFS / SHA-1 命令不依赖 Worker，push 静态文件后即可用。
+
+**重新构建**（仓库已提交打包产物，日常修改不需要跑）：
+
+```bash
+npm install
+npm run build        # 重新打包 vendor/workbench.js 并编译 public/wasm/sha1.wasm
+# 或者分开：npm run build:vendor / npm run build:wasm
+```
+
+`npm run build:wasm` 需要 MoonBit 工具链（默认 `~/.moon/bin`，可用 `MOON_BIN` 指定）；`test/smoke.cjs` 已包含工作台全链路测试（VFS 命令、MoonBit SHA-1、本地 git smart HTTP 服务器的 clone/fetch/pull 与代理）。

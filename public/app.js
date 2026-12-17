@@ -34,7 +34,8 @@
       system: '',
       theme: 'system',
       thinkingEffort: 'medium', // 思考强度：off/low/medium/high
-      libraryAuto: true         // 自动收集 AI 回复中的代码块到资料库
+      libraryAuto: true,        // 自动收集 AI 回复中的代码块到资料库
+      mode: 'chat'              // 模式：chat（聊天）/ workbench（工作台：VFS + Git + 工具）
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -59,7 +60,9 @@
     file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M9 13l-2 2 2 2M15 13l2 2-2 2"/>',
     text: '<path d="M4 6V4h16v2M12 4v16M8 20h8"/>',
     puzzle: '<path d="M19 13h-2a2 2 0 1 0-2-2V9a2 2 0 0 0-2-2h-2V5a2 2 0 1 0-4 0v2H5a2 2 0 0 0-2 2v2h2a2 2 0 1 1 0 4H3v2a2 2 0 0 0 2 2h2v-2a2 2 0 1 1 4 0v2h2a2 2 0 0 0 2-2v-2h2a2 2 0 1 0 2-2Z"/>',
-    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>'
+    pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
+    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
   }
   function svgIcon(name, className) {
     var paths = SVG_ICONS[name]
@@ -125,6 +128,7 @@
   }
 
   function newChat(switchTo) {
+    if (currentMode() === 'workbench') { state.settings.mode = 'chat'; applyMode() }
     var c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '新对话', messages: [], at: Date.now() }
     state.chats.unshift(c)
     state.activeId = c.id
@@ -175,10 +179,12 @@
       n.onclick = function (e) {
         if (e.target.closest('[data-more]')) return
         state.activeId = n.getAttribute('data-id')
+        if (currentMode() === 'workbench') state.settings.mode = 'chat'
         saveAll()
         renderSidebar()
         renderMessages()
         updateChatTitle()
+        applyMode()
         closeSidebarMobile()
       }
     })
@@ -222,8 +228,82 @@
   function updateChatTitle() {
     var el = $('chat-title')
     if (!el) return
+    if (currentMode() === 'workbench') {
+      el.textContent = '工作台'
+      return
+    }
     var c = activeChat()
     el.textContent = c ? (c.title || '新对话') : 'Meilin'
+  }
+
+  /* ---------------- 模式：聊天 / 工作台 ---------------- */
+  function currentMode() {
+    return state.settings.mode === 'workbench' ? 'workbench' : 'chat'
+  }
+
+  function updateModeChip() {
+    var mode = currentMode()
+    var label = $('mode-chip-label')
+    if (label) label.textContent = mode === 'workbench' ? '工作台' : '聊天'
+    var ico = $('mode-chip-ico')
+    if (ico) ico.innerHTML = svgIcon(mode === 'workbench' ? 'terminal' : 'chat', 'mode-ico-svg')
+    var btn = $('mode-chip')
+    if (btn) btn.setAttribute('aria-expanded', 'false')
+  }
+
+  /** 应用当前模式：聊天模式保持原样；工作台模式独立显示 VFS/工具视图 */
+  function applyMode() {
+    var mode = currentMode()
+    document.body.classList.toggle('mode-workbench', mode === 'workbench')
+    var wb = $('workbench')
+    if (wb) wb.hidden = mode !== 'workbench'
+    if (messagesEl) messagesEl.hidden = mode === 'workbench'
+    inputEl.placeholder = mode === 'workbench'
+      ? '输入工作台命令，如 help、ls、git clone …'
+      : '发送消息'
+    var action = $('btn-action')
+    if (action && !state.streaming) {
+      var actLabel = mode === 'workbench' ? '运行命令' : '发送'
+      action.title = actLabel
+      action.setAttribute('aria-label', actLabel)
+    }
+    var hint = document.querySelector('.composer-hint')
+    if (hint) hint.textContent = mode === 'workbench'
+      ? '命令在浏览器本地执行，文件保存在 IndexedDB'
+      : 'AI 可能会出错，请核实重要信息。'
+    updateModeChip()
+    updateChatTitle()
+    if (mode === 'workbench' && window.Workspace) {
+      try {
+        var wp = window.Workspace.open()
+        if (wp && wp.catch) wp.catch(function () {})
+      } catch (e) {}
+    }
+    autoGrow()
+  }
+
+  function setMode(mode) {
+    mode = mode === 'workbench' ? 'workbench' : 'chat'
+    state.settings.mode = mode
+    saveAll()
+    applyMode()
+    if (mode === 'chat') {
+      renderMessages()
+      scrollToBottom()
+      inputEl.focus()
+    } else if (window.Workspace) {
+      window.Workspace.open().then(function () { inputEl.focus() }).catch(function () {})
+    }
+  }
+
+  async function runWorkbenchCommand(raw) {
+    var text = String(raw == null ? '' : raw).trim()
+    if (!text) return
+    inputEl.value = ''
+    autoGrow()
+    if (!window.Workspace) { toast('工作台未加载'); return }
+    try { await window.Workspace.exec(text) } catch (e) { toast('工作台出错：' + (e && e.message || e)) }
+    if (currentMode() === 'workbench') inputEl.focus()
   }
 
   /* 通用上下文菜单 */
@@ -1896,6 +1976,7 @@
     var titleBtn = $('chat-title-btn')
     if (titleBtn) {
       titleBtn.onclick = function () {
+        if (currentMode() === 'workbench') return
         var c = activeChat()
         if (!c) return
         promptRename('重命名对话', c.title, function (v) {
@@ -2047,7 +2128,22 @@
       closeEffortPopover()
     })
 
+    var modeBtn = $('mode-chip')
+    if (modeBtn) {
+      modeBtn.onclick = function (e) {
+        e.stopPropagation()
+        var cur = currentMode()
+        showCtxMenu(modeBtn, [
+          { icon: 'chat', label: '聊天模式' + (cur === 'chat' ? '（当前）' : ''), fn: function () { setMode('chat') } },
+          { icon: 'terminal', label: '工作台模式' + (cur === 'workbench' ? '（当前）' : ''), fn: function () { setMode('workbench') } }
+        ])
+      }
+    }
     $('btn-action').onclick = function () {
+      if (currentMode() === 'workbench') {
+        runWorkbenchCommand(inputEl.value)
+        return
+      }
       if (state.streaming) {
         if (state.ctrl) state.ctrl.abort()
       } else {
@@ -2056,6 +2152,17 @@
     }
     inputEl.addEventListener('input', autoGrow)
     inputEl.addEventListener('keydown', function (e) {
+      if (currentMode() === 'workbench') {
+        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+          e.preventDefault()
+          runWorkbenchCommand(inputEl.value)
+          return
+        }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          if (window.Workspace && window.Workspace.historyKey(e.key)) e.preventDefault()
+        }
+        return
+      }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault()
         send()
@@ -2149,6 +2256,7 @@
           saveAll()
         }
       }
+      applyMode()
     } catch (e) {
       console.error('Meilin 启动失败', e)
       if (window.BootLoader) window.BootLoader.fail('界面初始化失败，正在继续打开…')

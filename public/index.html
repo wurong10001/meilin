@@ -193,6 +193,16 @@
 
         <div id="messages" class="messages"></div>
 
+        <section id="workbench" class="workbench" aria-label="工作台" hidden>
+          <div class="wb-head">
+            <span class="wb-head-title">工作台</span>
+            <span id="wb-path" class="wb-path" title="当前目录">/workspace</span>
+            <span class="wb-badge">VFS · Git · WASM</span>
+            <button id="wb-clear" class="wb-clear" type="button" title="清空输出">清屏</button>
+          </div>
+          <div id="wb-output" class="wb-output" role="log" aria-live="polite"></div>
+        </section>
+
         <div class="composer">
           <div class="composer-card">
             <textarea id="input" rows="1" placeholder="发送消息"></textarea>
@@ -227,6 +237,11 @@
                   </div>
                 </div>
               </div>
+              <button id="mode-chip" class="mode-chip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="切换模式" title="切换模式">
+                <span id="mode-chip-ico" class="mode-chip-ico" aria-hidden="true"></span>
+                <span id="mode-chip-label">聊天</span>
+                <svg class="mode-caret" width="10" height="10" viewBox="0 0 12 12" fill="none" aria-hidden="true"><path d="m3 4.5 3 3 3-3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+              </button>
               <button id="btn-action" class="btn-send" type="button" aria-label="发送" title="发送">
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" id="btn-action-icon"><path d="M2.5 8h10M9 4.5L12.5 8 9 11.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
               </button>
@@ -440,6 +455,8 @@
     </script>
     <script src="/library.js"></script>
     <script src="/plugins.js"></script>
+    <script src="/vendor/workbench.js"></script>
+    <script src="/workspace.js"></script>
     <script src="/app.js"></script>
   </body>
 </html>

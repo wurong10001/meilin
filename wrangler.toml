@@ -12,3 +12,4 @@ binding = "ASSETS"
 #     URL    第三方 AI 域名（类型：文本）   如 https://api.deepseek.com/v1
 #     KEY    令牌（类型：Secret）           如 sk-...
 #     MODEL  默认模型（类型：文本，可选）   如 deepseek-chat
+#     GIT_HOSTS  Git 代理白名单（逗号分隔，可选）默认 github.com,gitee.com,gitlab.com,codeberg.org

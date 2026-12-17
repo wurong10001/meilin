@@ -144,6 +144,62 @@ function apiConfig(cfg) {
   return json(200, { model: cfg.model, hasKey: !!cfg.apiKey })
 }
 
+const DEFAULT_GIT_HOSTS = 'github.com,gitee.com,gitlab.com,codeberg.org'
+
+/** Git smart HTTP 代理（isomorphic-git 的 corsProxy 指向这里）
+ *  URL 形如：/api/git-proxy/github.com/owner/repo.git/info/refs?service=git-upload-pack
+ *  只允许白名单主机，且仅同源调用，避免变成开放代理。 */
+async function apiGitProxy(request, env) {
+  if (!isSameOrigin(request)) return json(403, { error: { message: '禁止跨站调用' } })
+  const url = new URL(request.url)
+  const prefix = '/api/git-proxy/'
+  const rest = url.pathname.slice(prefix.length)
+  if (!rest) return json(400, { error: { message: '缺少 Git 目标路径' } })
+  let target
+  try {
+    target = new URL('https://' + rest + url.search)
+  } catch {
+    return json(400, { error: { message: '无效的 Git 代理地址' } })
+  }
+  const isLocal = /^(localhost|127\.0\.0\.1)$/i.test(target.hostname)
+  if (isLocal) target.protocol = 'http:'
+  if (target.protocol !== 'https:' && !(isLocal && target.protocol === 'http:')) {
+    return json(400, { error: { message: '只支持 https 目标（本机自测允许 localhost）' } })
+  }
+  const hosts = String(env?.GIT_HOSTS || DEFAULT_GIT_HOSTS)
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean)
+  if (!hosts.includes(target.hostname.toLowerCase())) {
+    return json(403, { error: { message: '不允许代理的主机：' + target.hostname } })
+  }
+  const headers = {}
+  for (const name of ['accept', 'content-type', 'git-protocol', 'authorization', 'user-agent']) {
+    const v = request.headers.get(name)
+    if (v) headers[name] = v
+  }
+  let body
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    body = await request.arrayBuffer()
+  }
+  let upstream
+  try {
+    upstream = await fetch(target.toString(), {
+      method: request.method,
+      headers,
+      body,
+      redirect: 'follow'
+    })
+  } catch (e) {
+    return json(502, { error: { message: '连不上 Git 服务器：' + (e?.message || e) } })
+  }
+  const outHeaders = new Headers()
+  const ct = upstream.headers.get('content-type')
+  if (ct) outHeaders.set('Content-Type', ct)
+  outHeaders.set('Cache-Control', 'no-store')
+  return new Response(upstream.body, { status: upstream.status, headers: outHeaders })
+}
+
 const handler = {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -156,6 +212,9 @@ const handler = {
     }
     if (url.pathname === '/api/models' && request.method === 'GET') return apiModels(cfg)
     if (url.pathname === '/api/config' && request.method === 'GET') return apiConfig(cfg)
+    if (url.pathname.startsWith('/api/git-proxy/') && (request.method === 'GET' || request.method === 'POST')) {
+      return apiGitProxy(request, env)
+    }
     if (url.pathname.startsWith('/api/')) return json(404, { error: { message: 'Not Found' } })
 
     // 其他路径：返回静态网页（CF Assets 托管）
@@ -183,11 +242,17 @@ if (typeof process !== 'undefined' && process.versions?.node && !globalThis.CF_W
     '.css': 'text/css; charset=utf-8',
     '.js': 'text/javascript; charset=utf-8',
     '.json': 'application/json; charset=utf-8',
+    '.wasm': 'application/wasm',
     '.svg': 'image/svg+xml',
     '.ico': 'image/x-icon'
   }
 
-  const env = { URL: process.env.URL, KEY: process.env.KEY, MODEL: process.env.MODEL }
+  const env = {
+    URL: process.env.URL,
+    KEY: process.env.KEY,
+    MODEL: process.env.MODEL,
+    GIT_HOSTS: process.env.GIT_HOSTS || (DEFAULT_GIT_HOSTS + ',localhost,127.0.0.1')
+  }
   const cfg = getConfig(env)
   const PORT = parseInt(process.env.PORT || '3000', 10)
 

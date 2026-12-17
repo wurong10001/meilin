@@ -6,7 +6,10 @@
   "type": "module",
   "scripts": {
     "start": "node index.js",
-    "dev": "node index.js"
+    "dev": "node index.js",
+    "build:vendor": "esbuild vendor/workbench-entry.js --bundle --format=iife --target=es2020 --minify --platform=browser --outfile=public/vendor/workbench.js",
+    "build:wasm": "sh scripts/build-moonbit.sh",
+    "build": "npm run build:vendor && npm run build:wasm"
   },
   "engines": {
     "node": ">=18"
@@ -27,5 +30,12 @@
   },
   "dependencies": {
     "katex": "0.18.2"
+  },
+  "devDependencies": {
+    "@isomorphic-git/lightning-fs": "^4.10.5",
+    "buffer": "^6.0.3",
+    "esbuild": "^0.28.2",
+    "fake-indexeddb": "^6.2.9",
+    "isomorphic-git": "^1.45.13"
   }
 }
