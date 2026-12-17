@@ -316,8 +316,18 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   finalBlock.querySelector('.thinking-header').click()
   await sleep(100)
   ck('完成后可折叠', !finalContent.classList.contains('expanded') && finalContent.innerHTML === '')
+  // 任务一：展开规则解除 max-height 2400px 限制
+  let expandedRule = null
+  for (const sheet of doc.styleSheets) {
+    try {
+      for (const r of sheet.cssRules) {
+        if (r.selectorText === '.thinking-complete .thinking-content.expanded') expandedRule = r
+      }
+    } catch (e) {}
+  }
+  ck('思考链展开规则解除高度限制', !!expandedRule && expandedRule.style.maxHeight === 'none')
 
-  // ---------- 8. 工作台模式（VFS / Git / MoonBit SHA-1） ----------
+  // ---------- 8. 终端 / 工作台（全屏侧滑面板 + 右上角弹簧按钮） ----------
   globalThis.fetch = realFetch
   const crypto = require('node:crypto')
   const tmpRoot = fsMod.mkdtempSync(pathMod.join(osMod.tmpdir(), 'meilin-smoke-git-'))
@@ -336,66 +346,83 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   const gitSrv = await startGitServer(tmpRoot)
   const gitUrl = 'http://127.0.0.1:' + gitSrv.port + '/repo.git'
 
-  ck('模型选择器旁有模式切换按钮', !!$('mode-chip') && $('mode-chip').previousElementSibling === doc.querySelector('.model-chip'))
-  ck('默认聊天模式保留 chatbot 行为', !doc.body.classList.contains('mode-workbench') && $('workbench').hidden && !$('messages').hidden)
+  const termBtn = $('terminal-btn')
+  ck('右上角圆形终端按钮存在（SVG 图标）', !!termBtn && !!termBtn.querySelector('svg'))
+  ck('默认聊天模式：终端按钮停在屏幕外（无 show）', !!termBtn && !termBtn.classList.contains('show'))
+  ck('默认聊天模式：终端面板隐藏，聊天消息可见', $('terminal-panel').hidden && !$('messages').hidden)
+  ck('终端面板复用 slide-panel 全屏侧滑结构',
+    $('terminal-panel').classList.contains('slide-panel') &&
+    !!$('terminal-panel').querySelector('.modal-body') &&
+    !!$('terminal-panel').querySelector('.modal-mask'))
+  ck('终端面板含独立命令输入框与输出区', !!$('terminal-input') && !!$('terminal-form') && !!$('wb-output') && !!$('wb-path'))
+  ck('模型选择器旁有模式切换 chip（保留备用入口）', !!$('mode-chip') && $('mode-chip').previousElementSibling === doc.querySelector('.model-chip'))
   const chatTitleBefore = $('chat-title').textContent
+
+  // 方式一：输入区模式 chip 进入终端
   $('mode-chip').click()
   await waitFor(() => !$('ctx-menu').hidden, 1500, '模式菜单打开')
   const modeLabels = [...$('ctx-menu').querySelectorAll('button')].map((b) => b.textContent)
   ck('模式菜单含聊天/工作台两项', modeLabels.some((t) => /聊天模式/.test(t)) && modeLabels.some((t) => /工作台模式/.test(t)))
   ck('模式菜单项带 SVG 图标', $('ctx-menu').querySelectorAll('svg').length >= 2)
   $('ctx-menu').querySelectorAll('button')[1].click()
-  await waitFor(() => doc.body.classList.contains('mode-workbench'), 1500, '切到工作台模式')
+  await waitFor(() => !$('terminal-panel').hidden, 1500, '终端面板滑入')
   await waitFor(() => $('wb-output') && $('wb-output').textContent.includes('meilin 工作台'), 4000, '工作台初始化')
-  ck('工作台视图独立显示，聊天区隐藏', $('messages').hidden && !$('workbench').hidden && !$('wb-path').textContent.indexOf('/workspace'))
-  ck('工作台标题与模式标签切换', $('chat-title').textContent === '工作台' && $('mode-chip-label').textContent === '工作台')
-  ck('输入框提示与按钮文案随模式切换', $('input').placeholder.indexOf('工作台命令') >= 0 && $('btn-action').title === '运行命令')
+  ck('终端面板打开且右上角按钮滑入（show）', !$('terminal-panel').hidden && termBtn.classList.contains('show'))
+  ck('工作台模式不隐藏聊天消息区（聊天布局保留）', !$('messages').hidden)
+  ck('终端按钮切换为返回聊天', termBtn.getAttribute('aria-label') === '返回聊天')
+  ck('模式 chip 与终端按钮状态同步', $('mode-chip-label').textContent === '工作台')
   ck('模式持久化到 settings', JSON.parse(w.localStorage.getItem('settings')).mode === 'workbench')
+  ck('聊天输入框保持原样（命令改由终端输入框）', $('input').placeholder === '发送消息' && $('btn-action').title === '发送')
 
-  // 通过界面执行命令：输入框 + 回车
+  // 通过终端输入框 + 表单提交执行命令
   const wbOut = () => $('wb-output').textContent
   const clearWb = async () => { $('wb-clear').click(); await sleep(30) }
-  $('input').value = 'help'
-  $('input').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-  await waitFor(() => wbOut().includes('可用命令'), 3000, '工作台 help')
-  ck('回车执行工作台命令', wbOut().includes('git clone') && wbOut().includes('sha1'))
+  const runTerm = (cmd) => {
+    $('terminal-input').value = cmd
+    $('terminal-form').dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }))
+  }
+  runTerm('help')
+  await waitFor(() => wbOut().includes('可用命令'), 3000, '终端 help')
+  ck('终端表单提交执行命令', wbOut().includes('git clone') && wbOut().includes('sha1'))
   await clearWb()
-  $('input').value = 'pwd'; $('input').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))
-  await waitFor(() => wbOut().includes('/workspace'), 3000, '工作台 pwd')
-  $('input').value = 'mkdir demo'; $('btn-action').click()
-  await waitFor(() => wbOut().includes('已创建目录'), 3000, '工作台 mkdir')
-  $('input').value = 'write demo/a.txt hello'; $('btn-action').click()
-  await waitFor(() => wbOut().includes('已写入'), 3000, '工作台 write')
+  runTerm('pwd')
+  await waitFor(() => wbOut().includes('/workspace'), 3000, '终端 pwd')
+  runTerm('mkdir demo')
+  await waitFor(() => wbOut().includes('已创建目录'), 3000, '终端 mkdir')
+  runTerm('write demo/a.txt hello')
+  await waitFor(() => wbOut().includes('已写入'), 3000, '终端 write')
   await clearWb()
-  $('input').value = 'cat demo/a.txt'; $('btn-action').click()
-  await waitFor(() => wbOut().includes('hello'), 3000, '工作台 cat')
-  $('input').value = 'ls'; $('btn-action').click()
-  await waitFor(() => wbOut().includes('demo/'), 3000, '工作台 ls')
-  ck('工作台 VFS 读写命令可用（mkdir/write/cat/ls）', true)
+  runTerm('cat demo/a.txt')
+  await waitFor(() => wbOut().includes('hello'), 3000, '终端 cat')
+  runTerm('ls')
+  await waitFor(() => wbOut().includes('demo/'), 3000, '终端 ls')
+  ck('终端 VFS 读写命令可用（mkdir/write/cat/ls）', true)
+  $('terminal-input').dispatchEvent(new w.KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true }))
+  ck('终端输入框支持 ↑ 命令历史', $('terminal-input').value.length > 0)
 
   // MoonBit wasm32 SHA-1
   await clearWb()
-  $('input').value = 'sha1 abc'; $('btn-action').click()
+  runTerm('sha1 abc')
   await waitFor(() => wbOut().includes('a9993e364706816aba3e25717850c26c9cd0d89d'), 5000, 'MoonBit sha1')
   ck('MoonBit wasm32 SHA-1 结果正确', true)
   await clearWb()
-  $('input').value = 'git hash-object demo/a.txt'; $('btn-action').click()
+  runTerm('git hash-object demo/a.txt')
   await waitFor(() => wbOut().includes('b6fc4c620b67d95f953a5c1c1230aaab5db5a1b0'), 5000, 'git hash-object')
   ck('MoonBit wasm32 计算 Git blob SHA-1 正确', true)
 
   // Git 增量：本地 smart HTTP + 代理（Worker /api/git-proxy）
   await clearWb()
-  $('input').value = 'git clone ' + gitUrl + ' demo-repo'; $('btn-action').click()
+  runTerm('git clone ' + gitUrl + ' demo-repo')
   await waitFor(() => wbOut().includes('克隆完成') || wbOut().includes('✗'), 30000, 'git clone')
   ck('git clone 成功（经本地代理）', wbOut().includes('克隆完成'), wbOut().slice(0, 200))
   if (wbOut().includes('克隆完成')) {
-    $('input').value = 'cd demo-repo'; $('btn-action').click()
+    runTerm('cd demo-repo')
     await waitFor(() => $('wb-path').textContent === '/workspace/demo-repo', 3000, 'cd 仓库')
     ck('cd 更新当前目录', true)
-    $('input').value = 'git log'; $('btn-action').click()
+    runTerm('git log')
     await waitFor(() => wbOut().includes('init'), 5000, 'git log')
     ck('git log 显示提交', true)
-    $('input').value = 'git status'; $('btn-action').click()
+    runTerm('git status')
     await waitFor(() => wbOut().includes('工作区干净'), 5000, 'git status')
     ck('git status 干净', true)
     // 远端新提交 → fetch → pull
@@ -404,27 +431,34 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
     execFileSync('git', ['-C', workDir, 'commit', '-qm', 'second commit'], { stdio: 'ignore' })
     execFileSync('git', ['-C', workDir, 'push', '-q', 'origin', 'main'], { stdio: 'ignore' })
     await clearWb()
-    $('input').value = 'git fetch'; $('btn-action').click()
+    runTerm('git fetch')
     await waitFor(() => wbOut().includes('拉取完成') || wbOut().includes('✗'), 15000, 'git fetch')
     ck('git fetch 拉取增量成功', wbOut().includes('拉取完成'), wbOut().slice(0, 200))
-    $('input').value = 'git pull'; $('btn-action').click()
+    runTerm('git pull')
     await waitFor(() => wbOut().includes('已更新') || wbOut().includes('✗'), 15000, 'git pull')
     ck('git pull 快进成功', wbOut().includes('已更新'), wbOut().slice(0, 200))
     await clearWb()
-    $('input').value = 'cat world.txt'; $('btn-action').click()
+    runTerm('cat world.txt')
     await waitFor(() => wbOut().includes('world'), 5000, 'pull 后读文件')
     ck('pull 后新文件出现在工作区', true)
   }
 
-  // 切回聊天模式：原有会话与输入状态恢复
+  // 右上角圆形按钮：退出终端
+  termBtn.click()
+  await waitFor(() => $('terminal-panel').hidden && !doc.body.classList.contains('mode-workbench'), 2000, '按钮退出终端')
+  ck('右上角按钮退出：面板隐藏、按钮滑回屏幕外', !termBtn.classList.contains('show') && $('mode-chip-label').textContent === '聊天')
+  ck('聊天布局完整恢复', !$('messages').hidden && $('input').placeholder === '发送消息' && doc.querySelectorAll('.msg').length > 0)
+  ck('聊天标题恢复', $('chat-title').textContent === chatTitleBefore || $('chat-title').textContent.length > 0)
+
+  // 右上角圆形按钮：再次进入终端，再通过模式 chip 切回聊天（双向同步）
+  termBtn.click()
+  await waitFor(() => !$('terminal-panel').hidden && termBtn.classList.contains('show'), 2000, '按钮进入终端')
+  ck('右上角按钮可再次进入终端', $('mode-chip-label').textContent === '工作台')
   $('mode-chip').click()
-  await waitFor(() => !$('ctx-menu').hidden, 1500, '模式菜单再次打开')
+  await waitFor(() => !$('ctx-menu').hidden, 1500, '模式菜单打开2')
   $('ctx-menu').querySelectorAll('button')[0].click()
-  await waitFor(() => !doc.body.classList.contains('mode-workbench'), 1500, '切回聊天')
-  ck('聊天模式恢复（聊天区可见/工作台隐藏）', !$('messages').hidden && $('workbench').hidden)
-  ck('聊天模式标题恢复为对话标题', $('chat-title').textContent === chatTitleBefore || $('chat-title').textContent.length > 0)
-  ck('聊天模式输入框恢复', $('input').placeholder === '发送消息' && $('btn-action').title === '发送')
-  ck('聊天消息未受工作台影响', doc.querySelectorAll('.msg').length > 0)
+  await waitFor(() => $('terminal-panel').hidden && !doc.body.classList.contains('mode-workbench'), 2000, 'chip 退出终端')
+  ck('模式 chip 与右上角按钮双向同步', !termBtn.classList.contains('show') && $('mode-chip-label').textContent === '聊天')
 
   gitSrv.server.close()
   try { fsMod.rmSync(tmpRoot, { recursive: true, force: true }) } catch (e) {}

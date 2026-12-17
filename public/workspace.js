@@ -549,7 +549,7 @@
       return out
     },
     historyKey: function (key) {
-      var input = byId('input')
+      var input = byId('terminal-input') || byId('input')
       if (!input) return false
       if (key === 'ArrowUp') {
         if (histIdx > 0) {

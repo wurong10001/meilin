@@ -128,7 +128,7 @@
   }
 
   function newChat(switchTo) {
-    if (currentMode() === 'workbench') { state.settings.mode = 'chat'; applyMode() }
+    if (currentMode() === 'workbench') { state.settings.mode = 'chat'; applyMode(true) }
     var c = { id: 'c' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), title: '新对话', messages: [], at: Date.now() }
     state.chats.unshift(c)
     state.activeId = c.id
@@ -179,12 +179,13 @@
       n.onclick = function (e) {
         if (e.target.closest('[data-more]')) return
         state.activeId = n.getAttribute('data-id')
-        if (currentMode() === 'workbench') state.settings.mode = 'chat'
+        var wasWorkbench = currentMode() === 'workbench'
+        if (wasWorkbench) state.settings.mode = 'chat'
         saveAll()
         renderSidebar()
         renderMessages()
         updateChatTitle()
-        applyMode()
+        applyMode(wasWorkbench)
         closeSidebarMobile()
       }
     })
@@ -251,29 +252,79 @@
     if (btn) btn.setAttribute('aria-expanded', 'false')
   }
 
-  /** 应用当前模式：聊天模式保持原样；工作台模式独立显示 VFS/工具视图 */
-  function applyMode() {
-    var mode = currentMode()
-    document.body.classList.toggle('mode-workbench', mode === 'workbench')
-    var wb = $('workbench')
-    if (wb) wb.hidden = mode !== 'workbench'
-    if (messagesEl) messagesEl.hidden = mode === 'workbench'
-    inputEl.placeholder = mode === 'workbench'
-      ? '输入工作台命令，如 help、ls、git clone …'
-      : '发送消息'
-    var action = $('btn-action')
-    if (action && !state.streaming) {
-      var actLabel = mode === 'workbench' ? '运行命令' : '发送'
-      action.title = actLabel
-      action.setAttribute('aria-label', actLabel)
+  /* 终端面板与右上角圆形按钮：复用 slideOpen/slideClose 与 springAnimate 弹簧动画 */
+  var terminalOrbAnim = null
+
+  function applyTerminalPanel(show, animate) {
+    var panel = $('terminal-panel')
+    if (!panel) return
+    if (show) {
+      if (animate) { slideOpen(panel); return }
+      slideTokens.set(panel, (slideTokens.get(panel) || 0) + 1)
+      cancelSlideAnimations(panel)
+      panel.hidden = false
+      panel.classList.remove('is-closing')
+      var body = panel.querySelector('.modal-body')
+      if (body) body.style.transform = ''
+    } else {
+      if (animate) { slideClose(panel); return }
+      slideTokens.set(panel, (slideTokens.get(panel) || 0) + 1)
+      cancelSlideAnimations(panel)
+      panel.hidden = true
+      panel.classList.remove('is-closing')
     }
-    var hint = document.querySelector('.composer-hint')
-    if (hint) hint.textContent = mode === 'workbench'
-      ? '命令在浏览器本地执行，文件保存在 IndexedDB'
-      : 'AI 可能会出错，请核实重要信息。'
+  }
+
+  function applyTerminalOrb(show, animate) {
+    var btn = $('terminal-btn')
+    if (!btn) return
+    var ico = $('terminal-btn-ico')
+    if (ico) ico.innerHTML = svgIcon(show ? 'chat' : 'terminal', 'terminal-orb-svg')
+    btn.setAttribute('aria-label', show ? '返回聊天' : '打开终端')
+    btn.title = show ? '返回聊天' : '终端'
+    if (terminalOrbAnim) {
+      try { terminalOrbAnim.cancel() } catch (e) {}
+      terminalOrbAnim = null
+    }
+    if (!animate) {
+      btn.style.transform = ''
+      btn.classList.toggle('show', show)
+      return
+    }
+    if (show) {
+      btn.style.transform = ''
+      btn.classList.add('show')
+      var animIn = springAnimate(btn, 1.2, 0, 230, 18)
+      terminalOrbAnim = animIn
+      Promise.resolve(animIn && animIn.finished).catch(function () {}).then(function () {
+        if (terminalOrbAnim === animIn) {
+          try { animIn.cancel && animIn.cancel() } catch (e) {}
+          terminalOrbAnim = null
+        }
+      })
+    } else {
+      var animOut = springAnimate(btn, 0, 1.2, 260, 22)
+      terminalOrbAnim = animOut
+      btn.classList.remove('show')
+      Promise.resolve(animOut && animOut.finished).catch(function () {}).then(function () {
+        if (terminalOrbAnim === animOut) {
+          try { animOut.cancel && animOut.cancel() } catch (e) {}
+          terminalOrbAnim = null
+        }
+      })
+    }
+  }
+
+  /** 应用当前模式：聊天模式保持原样；工作台模式叠加全屏终端侧滑面板（不替换聊天界面） */
+  function applyMode(animate) {
+    var mode = currentMode()
+    var isWorkbench = mode === 'workbench'
+    document.body.classList.toggle('mode-workbench', isWorkbench)
+    applyTerminalPanel(isWorkbench, !!animate)
+    applyTerminalOrb(isWorkbench, !!animate)
     updateModeChip()
     updateChatTitle()
-    if (mode === 'workbench' && window.Workspace) {
+    if (isWorkbench && window.Workspace) {
       try {
         var wp = window.Workspace.open()
         if (wp && wp.catch) wp.catch(function () {})
@@ -284,26 +335,41 @@
 
   function setMode(mode) {
     mode = mode === 'workbench' ? 'workbench' : 'chat'
+    if (currentMode() === mode && state.settings.mode === mode) {
+      applyMode(false)
+      return
+    }
     state.settings.mode = mode
     saveAll()
-    applyMode()
+    applyMode(true)
     if (mode === 'chat') {
       renderMessages()
       scrollToBottom()
       inputEl.focus()
-    } else if (window.Workspace) {
-      window.Workspace.open().then(function () { inputEl.focus() }).catch(function () {})
+    } else {
+      var focusTerminal = function () {
+        var ti = $('terminal-input')
+        if (ti && currentMode() === 'workbench') ti.focus()
+      }
+      if (window.Workspace) {
+        window.Workspace.open().then(focusTerminal).catch(function () { focusTerminal() })
+      } else {
+        focusTerminal()
+      }
     }
   }
 
   async function runWorkbenchCommand(raw) {
     var text = String(raw == null ? '' : raw).trim()
     if (!text) return
-    inputEl.value = ''
-    autoGrow()
+    var ti = $('terminal-input')
+    if (ti) {
+      ti.value = ''
+      try { ti.focus() } catch (e) {}
+    }
     if (!window.Workspace) { toast('工作台未加载'); return }
     try { await window.Workspace.exec(text) } catch (e) { toast('工作台出错：' + (e && e.message || e)) }
-    if (currentMode() === 'workbench') inputEl.focus()
+    if (ti && currentMode() === 'workbench') ti.focus()
   }
 
   /* 通用上下文菜单 */
@@ -2139,11 +2205,36 @@
         ])
       }
     }
-    $('btn-action').onclick = function () {
-      if (currentMode() === 'workbench') {
-        runWorkbenchCommand(inputEl.value)
-        return
+    // 终端入口：右上角圆形按钮 / 面板关闭按钮 / 遮罩
+    var terminalBtn = $('terminal-btn')
+    if (terminalBtn) {
+      terminalBtn.onclick = function () {
+        setMode(currentMode() === 'workbench' ? 'chat' : 'workbench')
       }
+    }
+    var terminalClose = $('terminal-close')
+    if (terminalClose) terminalClose.onclick = function () { setMode('chat') }
+    var terminalPanelEl = $('terminal-panel')
+    if (terminalPanelEl) {
+      var terminalMask = terminalPanelEl.querySelector('.modal-mask')
+      if (terminalMask) terminalMask.onclick = function () { setMode('chat') }
+    }
+    var terminalFormEl = $('terminal-form')
+    var terminalInputEl = $('terminal-input')
+    if (terminalFormEl) {
+      terminalFormEl.onsubmit = function (e) {
+        e.preventDefault()
+        runWorkbenchCommand(terminalInputEl ? terminalInputEl.value : '')
+      }
+    }
+    if (terminalInputEl) {
+      terminalInputEl.addEventListener('keydown', function (e) {
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          if (window.Workspace && window.Workspace.historyKey(e.key)) e.preventDefault()
+        }
+      })
+    }
+    $('btn-action').onclick = function () {
       if (state.streaming) {
         if (state.ctrl) state.ctrl.abort()
       } else {
@@ -2152,17 +2243,6 @@
     }
     inputEl.addEventListener('input', autoGrow)
     inputEl.addEventListener('keydown', function (e) {
-      if (currentMode() === 'workbench') {
-        if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
-          e.preventDefault()
-          runWorkbenchCommand(inputEl.value)
-          return
-        }
-        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
-          if (window.Workspace && window.Workspace.historyKey(e.key)) e.preventDefault()
-        }
-        return
-      }
       if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
         e.preventDefault()
         send()

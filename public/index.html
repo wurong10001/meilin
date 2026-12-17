@@ -191,17 +191,12 @@
           </div>
         </header>
 
+        <button id="terminal-btn" class="terminal-orb" type="button" aria-label="打开终端" title="终端">
+          <span id="terminal-btn-ico" class="terminal-orb-ico" aria-hidden="true"></span>
+        </button>
+
         <div id="messages" class="messages"></div>
 
-        <section id="workbench" class="workbench" aria-label="工作台" hidden>
-          <div class="wb-head">
-            <span class="wb-head-title">工作台</span>
-            <span id="wb-path" class="wb-path" title="当前目录">/workspace</span>
-            <span class="wb-badge">VFS · Git · WASM</span>
-            <button id="wb-clear" class="wb-clear" type="button" title="清空输出">清屏</button>
-          </div>
-          <div id="wb-output" class="wb-output" role="log" aria-live="polite"></div>
-        </section>
 
         <div class="composer">
           <div class="composer-card">
@@ -398,6 +393,27 @@
           </div>
           <div class="modal-note">插件代码在你本机浏览器里运行（实验功能），只能访问 Meilin 开放的接口；安装前请确认代码来源可信。</div>
         </div>
+      </div>
+    </div>
+
+    <!-- 终端 / 工作台（全屏侧滑面板） -->
+    <div id="terminal-panel" class="modal slide-panel terminal-panel" role="dialog" aria-modal="true" aria-label="终端 / 工作台" hidden>
+      <div class="modal-mask"></div>
+      <div class="modal-body terminal-body">
+        <header class="modal-head terminal-head">
+          <h2>终端 <span class="terminal-sub">/ 工作台</span></h2>
+          <div class="terminal-head-right">
+            <span id="wb-path" class="wb-path" title="当前目录">/workspace</span>
+            <button id="wb-clear" class="wb-clear" type="button" title="清空输出">清屏</button>
+            <button id="terminal-close" class="btn-icon" type="button" aria-label="关闭终端">✕</button>
+          </div>
+        </header>
+        <div id="wb-output" class="wb-output" role="log" aria-live="polite"></div>
+        <form id="terminal-form" class="terminal-input-row" autocomplete="off">
+          <span class="terminal-prompt" aria-hidden="true">❯</span>
+          <input id="terminal-input" class="terminal-input" type="text" placeholder="输入命令，如 help、ls、git clone …" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="终端命令输入" />
+          <button id="terminal-run" class="terminal-run" type="submit" title="运行命令" aria-label="运行命令">↵</button>
+        </form>
       </div>
     </div>
 
