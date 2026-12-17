@@ -83,6 +83,11 @@ async function apiChat(request, cfg) {
   // 思考强度透传（前端与上游字段名一致；无效值不传，避免严格校验的上游报 400）
   const EFFORTS = ['off', 'low', 'medium', 'high']
   if (EFFORTS.includes(payload.thinking_effort)) body.thinking_effort = payload.thinking_effort
+  // 工具调用透传（工作模式需要）：透传 tools 和 tool_choice
+  if (Array.isArray(payload.tools) && payload.tools.length) {
+    body.tools = payload.tools
+    if (payload.tool_choice) body.tool_choice = payload.tool_choice
+  }
 
   let upstream
   try {
