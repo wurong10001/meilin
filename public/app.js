@@ -123,6 +123,21 @@
          required: ["path"]
        }
      }
+   },
+   {
+     type: "function",
+     function: {
+       name: "bing_search",
+       description: "使用 Bing 搜索网络内容，返回结构化结果",
+       parameters: {
+         type: "object",
+         properties: {
+           query: { type: "string", description: "搜索查询词" },
+           count: { type: "number", description: "返回结果数量，默认 10，最大 50" }
+         },
+         required: ["query"]
+       }
+     }
    }
  ]
 
@@ -142,11 +157,21 @@
        result = await window.Workspace.writeFile(args.path, args.content)
      } else if (name === 'listFiles') {
        result = await window.Workspace.listFiles(args.path)
-     } else if (name === 'deletePath') {
+    } else if (name === 'deletePath') {
        result = await window.Workspace.deletePath(args.path, args.recursive)
-     } else {
-       result = '未知工具：' + name
+     } else if (name === 'bing_search') {
+       var query = args.query
+       var count = args.count || 10
+       if (count > 50) count = 50
+       var url = "https://www.bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count
+       var res = await fetch(GIT_PROXY + "/bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count, {
+         headers: { "Accept": "text/html" }
+       })
+       if (!res.ok) throw new Error("Bing 搜索失败：" + res.status)
+       var html = await res.text()
+       result = parse_bing_results(html)
      }
+
    } catch (e) {
      result = '工具执行错误：' + (e && e.message ? e.message : String(e))
    }
