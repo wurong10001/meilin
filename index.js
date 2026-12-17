@@ -200,6 +200,54 @@ async function apiGitProxy(request, env) {
   return new Response(upstream.body, { status: upstream.status, headers: outHeaders })
 }
 
+/** 通用网络代理（无主机限制，供 bing_search 等工具使用）
+ *  URL 形如：/api/net-proxy/https://www.bing.com/search?q=...
+ *  仅同源调用，防止变成开放代理。 */
+async function apiNetProxy(request, env) {
+  if (!isSameOrigin(request)) return json(403, { error: { message: '禁止跨站调用' } })
+  const url = new URL(request.url)
+  const prefix = '/api/net-proxy/'
+  const rest = url.pathname.slice(prefix.length)
+  if (!rest) return json(400, { error: { message: '缺少目标 URL' } })
+  let target
+  try {
+    // rest 可能包含路径和查询字符串，直接拼接
+    target = new URL(rest + url.search)
+  } catch {
+    return json(400, { error: { message: '无效的目标 URL' } })
+  }
+  // 只允许 http/https
+  if (!['http:', 'https:'].includes(target.protocol)) {
+    return json(400, { error: { message: '只支持 http/https 目标' } })
+  }
+  const headers = {}
+  for (const name of ['accept', 'content-type', 'authorization', 'user-agent', 'cookie']) {
+    const v = request.headers.get(name)
+    if (v) headers[name] = v
+  }
+  let body
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    body = await request.arrayBuffer()
+  }
+  let upstream
+  try {
+    upstream = await fetch(target.toString(), {
+      method: request.method,
+      headers,
+      body,
+      redirect: 'follow'
+    })
+  } catch (e) {
+    return json(502, { error: { message: '连不上目标服务器：' + (e?.message || e) } })
+  }
+  const outHeaders = new Headers()
+  const ct = upstream.headers.get('content-type')
+  if (ct) outHeaders.set('Content-Type', ct)
+  outHeaders.set('Cache-Control', 'no-store')
+  outHeaders.set('Access-Control-Allow-Origin', '*')
+  return new Response(upstream.body, { status: upstream.status, headers: outHeaders })
+}
+
 const handler = {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -212,6 +260,9 @@ const handler = {
     }
     if (url.pathname === '/api/models' && request.method === 'GET') return apiModels(cfg)
     if (url.pathname === '/api/config' && request.method === 'GET') return apiConfig(cfg)
+    if (url.pathname.startsWith('/api/net-proxy/') && (request.method === 'GET' || request.method === 'POST')) {
+      return apiNetProxy(request, env)
+    }
     if (url.pathname.startsWith('/api/git-proxy/') && (request.method === 'GET' || request.method === 'POST')) {
       return apiGitProxy(request, env)
     }

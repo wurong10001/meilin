@@ -64,6 +64,7 @@
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
  }
+ var NET_PROXY = '/api/net-proxy'
  /* 工作模式 AI 工具定义（工作模式下可被模型调用） */
  var WORKBENCH_TOOLS = [
    {
@@ -143,9 +144,9 @@
 
  /* 执行工作模式工具调用 */
  async function runWorkbenchTool(toolCall) {
-   var name = toolCall.function.name
+   var name = toolCall.name
    var args = {}
-   try { args = JSON.parse(toolCall.function.arguments || '{}') } catch (e) { args = {} }
+   try { args = JSON.parse(toolCall.arguments || '{}') } catch (e) { args = {} }
 
    var result
    try {
@@ -164,7 +165,7 @@
        var count = args.count || 10
        if (count > 50) count = 50
        var url = "https://www.bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count
-       var res = await fetch(GIT_PROXY + "/bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count, {
+       var res = await fetch(NET_PROXY + "/https://www.bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count, {
          headers: { "Accept": "text/html" }
        })
        if (!res.ok) throw new Error("Bing 搜索失败：" + res.status)
@@ -175,7 +176,7 @@
    } catch (e) {
      result = '工具执行错误：' + (e && e.message ? e.message : String(e))
    }
-   return { name: name, arguments: toolCall.function.arguments, result: result, id: toolCall.id }
+   return { name: name, arguments: toolCall.arguments, result: result, id: toolCall.id }
  }
 
  function svgIcon(name, className) {
