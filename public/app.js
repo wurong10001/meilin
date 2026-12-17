@@ -62,11 +62,100 @@
     puzzle: '<path d="M19 13h-2a2 2 0 1 0-2-2V9a2 2 0 0 0-2-2h-2V5a2 2 0 1 0-4 0v2H5a2 2 0 0 0-2 2v2h2a2 2 0 1 1 0 4H3v2a2 2 0 0 0 2 2h2v-2a2 2 0 1 1 4 0v2h2a2 2 0 0 0 2-2v-2h2a2 2 0 1 0 2-2Z"/>',
     pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
-    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
-  }
-  function svgIcon(name, className) {
-    var paths = SVG_ICONS[name]
-    if (!paths) return ''
+   terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
+ }
+ /* 工作台 AI 工具定义（工作模式下可被模型调用） */
+ var WORKBENCH_TOOLS = [
+   {
+     type: "function",
+     function: {
+       name: "readFile",
+       description: "读取指定路径的文件内容",
+       parameters: {
+         type: "object",
+         properties: {
+           path: { type: "string", description: "文件路径" }
+         },
+         required: ["path"]
+       }
+     }
+   },
+   {
+     type: "function",
+     function: {
+       name: "writeFile",
+       description: "将内容写入文件（覆盖写入）",
+       parameters: {
+         type: "object",
+         properties: {
+           path: { type: "string", description: "文件路径" },
+           content: { type: "string", description: "文件内容" }
+         },
+         required: ["path", "content"]
+       }
+     }
+   },
+   {
+     type: "function",
+     function: {
+       name: "listFiles",
+       description: "列出指定目录下的文件和子目录",
+       parameters: {
+         type: "object",
+         properties: {
+           path: { type: "string", description: "目录路径，默认当前目录", default: "." }
+         },
+         required: []
+       }
+     }
+   },
+   {
+     type: "function",
+     function: {
+       name: "deletePath",
+       description: "删除文件或目录",
+       parameters: {
+         type: "object",
+         properties: {
+           path: { type: "string", description: "文件或目录路径" },
+           recursive: { type: "boolean", description: "是否递归删除目录" }
+         },
+         required: ["path"]
+       }
+     }
+   }
+ ]
+
+ /* 执行工作台工具调用 */
+ async function runWorkbenchTool(toolCall) {
+   var name = toolCall.function.name
+   var args = {}
+   try { args = JSON.parse(toolCall.function.arguments || '{}') } catch (e) { args = {} }
+
+   var result
+   try {
+     if (!window.Workspace) {
+       result = '工作台未加载，无法调用工具'
+     } else if (name === 'readFile') {
+       result = await window.Workspace.readFile(args.path)
+     } else if (name === 'writeFile') {
+       result = await window.Workspace.writeFile(args.path, args.content)
+     } else if (name === 'listFiles') {
+       result = await window.Workspace.listFiles(args.path)
+     } else if (name === 'deletePath') {
+       result = await window.Workspace.deletePath(args.path, args.recursive)
+     } else {
+       result = '未知工具：' + name
+     }
+   } catch (e) {
+     result = '工具执行错误：' + (e && e.message ? e.message : String(e))
+   }
+   return { name: name, arguments: toolCall.function.arguments, result: result, id: toolCall.id }
+ }
+
+ function svgIcon(name, className) {
+   var paths = SVG_ICONS[name]
+   if (!paths) return ''
     return '<svg class="' + esc(className || '') + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">' + paths + '</svg>'
   }
 
@@ -1337,10 +1426,21 @@
   }
 
   /** 按当前选中模型发请求 */
-  function requestChat(messages, onDelta, signal, onUsage) {
+  function requestChat(messages, onDelta, signal, onUsage, tools) {
     var a = state.active
     var temperature = typeof state.settings.temperature === 'number' ? state.settings.temperature : 0.7
     var thinkingEffort = getCurrentThinkingEffort()
+    var bodyObj = {
+      model: a.model,
+      messages: messages,
+      temperature: temperature,
+      thinking_effort: thinkingEffort,
+      stream: true
+    }
+    if (tools && tools.length) {
+      bodyObj.tools = tools
+      bodyObj.tool_choice = 'required'
+    }
 
     if (a && a.type === 'provider') {
       var p = state.providers.filter(function (x) { return x.id === a.pid })[0]
@@ -1353,25 +1453,14 @@
           'Content-Type': 'application/json',
           Authorization: 'Bearer ' + p.apiKey
         },
-        body: JSON.stringify({
-          model: a.model,
-          messages: messages,
-          temperature: temperature,
-          thinking_effort: thinkingEffort,
-          stream: true
-        })
+        body: JSON.stringify(bodyObj)
       }, onDelta, signal, onUsage)
     }
 
     // 免费模型：走服务器代理
     return fetchSSE('/api/chat', {
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: a && a.model ? a.model : undefined,
-        messages: messages,
-        temperature: temperature,
-        thinking_effort: thinkingEffort
-      })
+      body: JSON.stringify(bodyObj)
     }, onDelta, signal, onUsage)
   }
 
@@ -1418,6 +1507,7 @@
       var dec = new TextDecoder()
       var buf = ''
       var full = ''
+      var toolCalls = {} // index -> {id, name, arguments}
       var phase = 'answer' // 'think' | 'answer'：把独立推理字段归一成 <thinking> 包裹的正文
 
       function push(text) {
@@ -1442,7 +1532,7 @@
         return reader.read().then(function (r) {
           if (r.done) {
             closeThink()
-            return full
+            return { full: full, toolCalls: Object.values(toolCalls) }
           }
           buf += dec.decode(r.value, { stream: true })
           var blocks = buf.split(/\r?\n\r?\n/)
@@ -1462,6 +1552,17 @@
                 }
                 var delta = chunk.choices && chunk.choices[0] && (chunk.choices[0].delta || chunk.choices[0].message)
                 if (!delta) continue
+                // 处理工具调用（流式参数分片累积）
+                if (delta.tool_calls) {
+                  delta.tool_calls.forEach(function (tc) {
+                    var idx = tc.index
+                    if (!toolCalls[idx]) toolCalls[idx] = { id: tc.id, name: '', arguments: '' }
+                    if (tc.function) {
+                      if (tc.function.name) toolCalls[idx].name += tc.function.name
+                      if (tc.function.arguments) toolCalls[idx].arguments += tc.function.arguments
+                    }
+                  })
+                }
                 var think = pickReasoning(delta)
                 if (think) openThink(), push(think)
                 if (delta.content) closeThink(), push(delta.content)
@@ -1516,6 +1617,53 @@
     var msgIndex = c.messages.length - 1
     var node = renderStreamingShell()
     var typingShown = false
+    var tools = currentMode() === 'workbench' ? WORKBENCH_TOOLS : null
+
+    /* 把工具执行结果作为一条 tool 消息再给模型，并继续流式（最多 3 轮，避免死循环） */
+    async function continueWithTools(toolCalls) {
+      var toolMessages = []
+      toolCalls.forEach(function (tc) {
+        var content
+        if (tc.result !== undefined) {
+          content = JSON.stringify({ id: tc.id, name: tc.name, arguments: tc.arguments, result: tc.result })
+        } else {
+          content = JSON.stringify({ id: tc.id, name: tc.name, error: '工具未执行' })
+        }
+        toolMessages.push({ role: 'tool', tool_call_id: tc.id, name: tc.name, content: content })
+      })
+      // 在 UI 上显示工具调用摘要
+      var toolSummary = toolCalls.map(function (tc) { return '工具调用：' + tc.name + ' ' + (tc.arguments || '') }).join('\n')
+      if (toolSummary) {
+        var toolBlock = document.createElement('div')
+        toolBlock.className = 'tool-block'
+        toolBlock.textContent = '\u2699\ufe0f ' + toolSummary
+        node.querySelector('.content').appendChild(toolBlock)
+        scrollToBottom()
+      }
+      var result = await requestChat(
+        buildMessages(c),
+        function (delta) {
+          if (!typingShown) {
+            typingShown = true
+            msg.firstTokenAt = Date.now()
+            var tp = node.querySelector('.typing')
+            if (tp) tp.remove()
+          }
+          msg.content += delta
+          var content = node.querySelector('.content')
+          var clean = sanitizeContent(msg.content)
+          var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
+          var contentHtml = renderMessageContent(clean, isThinking, c.id + ':' + msgIndex)
+          content.innerHTML = contentHtml
+          renderMath(content)
+          scrollToBottom()
+        },
+        state.ctrl.signal,
+        function (usage) { if (usage) msg.usage = usage },
+        tools
+      )
+      return result
+    }
 
     requestChat(
       buildMessages(c),
@@ -1543,17 +1691,42 @@
         if (usage) {
           msg.usage = usage
         }
-      }
+      },
+      tools
     )
-      .then(function (full) {
-        if (!msg.content) msg.content = full || '（空回复）'
+      .then(async function (result) {
+        // 处理工具调用（最多 3 轮）
+        var toolCalls = result.toolCalls || []
+        var rounds = 0
+        while (toolCalls.length > 0 && rounds < 3) {
+          rounds++
+          var executed = []
+          for (var i = 0; i < toolCalls.length; i++) {
+            var tc = toolCalls[i]
+            try {
+              var r = await runWorkbenchTool(tc)
+              executed.push(r)
+            } catch (e) {
+              executed.push({ id: tc.id, name: tc.name, arguments: tc.arguments, result: '工具执行异常：' + (e && e.message ? e.message : String(e)) })
+            }
+          }
+          // 把执行结果写入消息历史
+          executed.forEach(function (r) {
+            var content = JSON.stringify({ id: r.id, name: r.name, arguments: r.arguments, result: r.result })
+            c.messages.push({ role: 'tool', tool_call_id: r.id, name: r.name, content: content })
+          })
+          // 继续对话，让模型基于工具结果生成最终回答
+          var result2 = await continueWithTools(executed)
+          toolCalls = result2.toolCalls || []
+        }
+        if (!msg.content) msg.content = result.full || '\uff08\u7a7a\u56fe\u56fe\uff09'
       })
       .catch(function (e) {
         if (e && e.name === 'AbortError') {
-          if (!msg.content) msg.content = '（已停止）'
+          if (!msg.content) msg.content = '\uff08\u5df2\u505c\u6b62\uff09'
         } else {
           msg.error = true
-          msg.content = '请求失败：' + (e && e.message ? e.message : String(e))
+          msg.content = '\u8bf7\u6c42\u5931\u6548\uff1a' + (e && e.message ? e.message : String(e))
         }
       })
       .finally(function () {
@@ -1571,7 +1744,7 @@
           try {
             var clean = sanitizeContent(msg.content || '')
             var n = Library.collectFromAssistant(clean, (c && c.title) || 'chat')
-            if (n > 0) { toast('资料库：已收集 ' + n + ' 个代码块'); updateEntryCounts() }
+            if (n > 0) { toast('\u8d44\u6599\u5e93\uff1a\u5df2\u6536\u96c6 ' + n + ' 个代码块'); updateEntryCounts() }
           } catch (e) {}
         }
         // 插件钩子：回复完成
@@ -1588,6 +1761,7 @@
         }
       })
   }
+
 
   function renderStreamingShell() {
     var inner = messagesEl.querySelector('.messages-inner')

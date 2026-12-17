@@ -573,7 +573,33 @@
       return false
     },
     clear: function () { if (outputEl) outputEl.innerHTML = '' },
-    cwd: function () { return cwd }
+    cwd: function () { return cwd },
+    /* ---- 供 AI 工具调用（工作模式）使用的结构化接口 ---- */
+    ensure: function () { return ensureInit() },
+    readFile: async function (path) {
+      await ensureInit()
+      if (!path) throw new Error('缺少文件路径')
+      return await readText(normalizePath(path))
+    },
+    writeFile: async function (path, content) {
+      await ensureInit()
+      if (!path) throw new Error('缺少文件路径')
+      var p = normalizePath(path)
+      var text = content == null ? '' : String(content)
+      await writeText(p, text)
+      return '已写入 ' + p + '（' + text.length + ' 字符）'
+    },
+    listFiles: async function (path) {
+      await ensureInit()
+      return await cmdLs([path || '.'])
+    },
+    deletePath: async function (path, recursive) {
+      await ensureInit()
+      if (!path) throw new Error('缺少路径')
+      var args = [path]
+      if (recursive) args.push('-r')
+      return await cmdRm(args)
+    }
   }
 
   window.Workspace = api
