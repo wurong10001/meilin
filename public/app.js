@@ -555,18 +555,41 @@
     return MD.render(last.join('\n'))
   }
 
-  function renderThinkingBlock(text, live) {
+  /* 思考链展开状态：按「消息序号:思考段序号」保存。
+   *  流式每来一个 delta 都会重渲染消息内容，靠这张表把展开状态带过去，
+   *  否则用户刚展开就被下一次重渲染拍回折叠。 */
+  var thinkingOpen = {}
+
+  /* 记下某个思考块的展开状态（key = 会话id:消息序号:思考段序号）。
+   *  状态表只作「最近 N 条」缓存：超出上限整体清空重来，
+   *  内存无上限增长，手机上长时间挂着不担心越攒越多。 */
+  function setThinkingOpen(key, open) {
+    if (Object.keys(thinkingOpen).length > 400 && !(key in thinkingOpen)) thinkingOpen = {}
+    thinkingOpen[key] = open
+  }
+
+  /** 思考块正文：展开显示全文，折叠时流式只显示尾部摘要 */
+  function renderThinkingBody(text, live, expanded) {
+    if (expanded) {
+      // 展开：完整原文。流式中用纯文本，避免每个 delta 都重跑 Markdown
+      return live ? '<pre class="thinking-plain">' + esc(text) + '</pre>' : MD.render(text)
+    }
+    return live ? renderLiveThinking(text) : ''
+  }
+
+  function renderThinkingBlock(text, live, key) {
     var label = live ? '思考中' : '思考过程'
-    var body = live ? renderLiveThinking(text) : ''
+    var expanded = !!thinkingOpen[key]
+    var body = renderThinkingBody(text, live, expanded)
     return (
-      '<div class="thinking-block ' + (live ? 'thinking-status' : 'thinking-complete') + '">' +
-      '<div class="thinking-header" data-th="1" role="button" tabindex="0" aria-expanded="false">' +
+      '<div class="thinking-block ' + (live ? 'thinking-status' : 'thinking-complete') + '" data-th-key="' + esc(key) + '">' +
+      '<div class="thinking-header" data-th="1" role="button" tabindex="0" aria-expanded="' + (expanded ? 'true' : 'false') + '">' +
       '<span class="thinking-label">' + label + '</span>' +
-      '<button class="thinking-toggle-btn" type="button" data-th="1" aria-label="切换思考链展开/折叠">展开</button>' +
+      '<button class="thinking-toggle-btn" type="button" data-th="1" aria-label="切换思考链展开/折叠">' + (expanded ? '折叠' : '展开') + '</button>' +
       '</div>' +
-      // 思考完成时内容区先留空，展开时才渲染全文；原文存 data-text，避免转义踩坑
-      '<div class="thinking-content' + (live ? ' live' : '') + '" data-th="1"' +
-      (live ? '' : ' data-text="' + esc(text) + '"') + '>' + body + '</div>' +
+      // 原文存 data-text，展开时再渲染全文，避免每次重渲染都做一遍 Markdown
+      '<div class="thinking-content' + (live ? ' live' : '') + (expanded ? ' expanded' : '') + '" data-th="1"' +
+      ' data-text="' + esc(text) + '" data-expanded="' + (expanded ? 'true' : 'false') + '">' + body + '</div>' +
       '</div>'
     )
   }
@@ -574,7 +597,7 @@
   /** 渲染单条消息的完整 HTML（原始文本 → 思考链块 + 正文）
    *  clean 是 sanitizeContent 的结果；isThinking 表示是否还在思考中
    */
-  function renderMessageContent(clean, isThinking) {
+  function renderMessageContent(clean, isThinking, keyBase) {
     var segs = splitThinking(clean)
     var out = ''
     var lastThink = -1
@@ -588,7 +611,7 @@
       }
       // 未闭合，或「还在线且是最后一段」都算思考中
       var live = s.open || (isThinking && i === lastThink)
-      out += renderThinkingBlock(s.text, live)
+      out += renderThinkingBlock(s.text, live, (keyBase || 'm') + ':' + i)
     })
     return out
   }
@@ -598,21 +621,26 @@
    *  原文存 data-text，展开时再渲染，折叠时清空，绝不误伤正文。
    */
   window.toggleThinking = function (target) {
-    var block = target.closest ? target.closest('.thinking-block') : null
+    var block = target && target.closest ? target.closest('.thinking-block') : null
     if (!block) return
     var content = block.querySelector('.thinking-content')
     var header = block.querySelector('.thinking-header')
     var btn = block.querySelector('.thinking-toggle-btn')
     if (!content) return
-    var expanded = content.classList.toggle('expanded')
+    var key = block.getAttribute('data-th-key') || ''
+    var expanded = !thinkingOpen[key]
+    setThinkingOpen(key, expanded)
+    content.classList.toggle('expanded', expanded)
     content.setAttribute('data-expanded', expanded ? 'true' : 'false')
     if (header) header.setAttribute('aria-expanded', expanded ? 'true' : 'false')
     if (btn) btn.textContent = expanded ? '折叠' : '展开'
-    if (expanded && !content.classList.contains('live')) {
-      content.innerHTML = MD.render(content.getAttribute('data-text') || '')
+    var text = content.getAttribute('data-text') || ''
+    var live = content.classList.contains('live')
+    if (expanded) {
+      content.innerHTML = live ? '<pre class="thinking-plain">' + esc(text) + '</pre>' : MD.render(text)
       renderMath(content)
-    } else if (!expanded) {
-      content.innerHTML = ''
+    } else {
+      content.innerHTML = live ? renderLiveThinking(text) : ''
     }
   }
 
@@ -641,7 +669,7 @@
       var isAssistant = m.role === 'assistant'
       var clean = sanitizeContent(m.content)
       // 助手消息处理思考链；所有消息的文本都经过安全 Markdown 渲染。
-      var contentHtml = m.role === 'user' ? MD.render(clean) : renderMessageContent(clean, false)
+      var contentHtml = m.role === 'user' ? MD.render(clean) : renderMessageContent(clean, false, c.id + ':' + i)
       if (m.error) {
         contentHtml = '<div class="message-error-content"><span class="message-error-icon" title="请求失败">' +
           svgIcon('warning') + '</span><div>' + contentHtml + '</div></div>'
@@ -732,22 +760,6 @@
         updateEntryCounts()
       }
     })
-    // 思考链：点标题区或「展开」按钮都能切换（键盘也能操作）
-    messagesEl.querySelectorAll('.thinking-block').forEach(function (bl) {
-      var header = bl.querySelector('.thinking-header')
-      var btn = bl.querySelector('.thinking-toggle-btn')
-      if (header) {
-        header.onclick = function () { window.toggleThinking(header) }
-        header.onkeydown = function (e) {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault()
-            window.toggleThinking(header)
-          }
-        }
-      }
-      if (btn) btn.onclick = function (e) { e.stopPropagation(); window.toggleThinking(btn) }
-    })
-
     // 信息按钮：显示消息详细信息
     messagesEl.querySelectorAll('[data-info]').forEach(function (b) {
       b.onclick = function () {
@@ -1355,6 +1367,7 @@
       effort: getCurrentThinkingEffort()
     }
     c.messages.push(msg)
+    var msgIndex = c.messages.length - 1
     var node = renderStreamingShell()
     var typingShown = false
 
@@ -1372,7 +1385,7 @@
         // 先清洗，再检查思考状态：是否有 <thinking> 且尚未闭合
         var clean = sanitizeContent(msg.content)
         var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
-        var contentHtml = renderMessageContent(clean, isThinking)
+        var contentHtml = renderMessageContent(clean, isThinking, c.id + ':' + msgIndex)
         content.innerHTML = contentHtml
         // 渲染 KaTeX 数学公式
         renderMath(content)
@@ -1859,6 +1872,26 @@
   }
 
   function bind() {
+    // 思考链展开/折叠：用事件委托绑定在 messages 上，
+    // 流式期间每个 delta 都会重建思考块，逐块绑定 onclick 会失效
+    messagesEl.addEventListener('click', function (e) {
+      var btn = e.target.closest && e.target.closest('.thinking-toggle-btn')
+      if (btn && btn.closest('.thinking-block')) {
+        e.stopPropagation()
+        window.toggleThinking(btn)
+        return
+      }
+      var header = e.target.closest && e.target.closest('.thinking-header')
+      if (header && header.closest('.thinking-block')) window.toggleThinking(header)
+    })
+    messagesEl.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' && e.key !== ' ') return
+      var header = e.target.closest && e.target.closest('.thinking-header')
+      if (!header || !header.closest('.thinking-block')) return
+      e.preventDefault()
+      window.toggleThinking(header)
+    })
+
     // 顶栏标题：点击重命名当前对话
     var titleBtn = $('chat-title-btn')
     if (titleBtn) {

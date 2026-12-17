@@ -2069,3 +2069,21 @@ pre.code {
     width: min(320px, calc(100vw - 88px));
   }
 }
+
+/* ---------- 思考链展开/折叠（流式期间可切换） ---------- */
+/* 流式中展开：解除高度锁，显示完整思考原文 */
+.thinking-status .thinking-content.expanded {
+  max-height: 2400px;
+  overflow-y: auto;
+}
+/* 流式展开时用纯文本渲染，避免每个 delta 都重跑 Markdown */
+.thinking-plain {
+  margin: 0;
+  padding: 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: none;
+}

@@ -16,8 +16,11 @@ async function waitFor(fn, ms, label) {
 
 ;(async () => {
   const vc = new VirtualConsole()
-  vc.on('jsdomError', (e) => { const m = String(e && (e.message || e)); if (/Could not load|404|Not implemented|anonymous define/i.test(m)) return; errors.push(m) })
-  vc.on('error', (...a) => errors.push(a.map(String).join(' ')))
+  // 已知环境限制：Monaco CDN 包内部调用 document.queryCommandSupported，jsdom 未实现该 API
+  // （真实浏览器均支持），与 app 逻辑无关，过滤掉
+  const ENV_ERR = /Could not load|404|Not implemented|anonymous define|queryCommandSupported/i
+  vc.on('jsdomError', (e) => { const m = String(e && (e.message || e)); if (ENV_ERR.test(m)) return; errors.push(String(e && e.stack ? e.stack : m).split('\n').slice(0, 6).join(' | ')) })
+  vc.on('error', (...a) => { const m = a.map((x) => String(x && x.stack ? x.stack : x)).join(' ').split('\n').slice(0, 6).join(' | '); if (ENV_ERR.test(m)) return; errors.push(m) })
   const dom = await JSDOM.fromURL('http://127.0.0.1:3456/', {
     runScripts: 'dangerously', resources: 'usable', pretendToBeVisual: true, virtualConsole: vc
   })
@@ -234,6 +237,70 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
     search.dispatchEvent(new w.Event('input', { bubbles: true }))
   }
   ck('会话切换持久化 activeChatId', !!w.localStorage.getItem('activeChatId'))
+
+  // ---------- 3.5 思考链展开/折叠 ----------
+  // 新开一个对话，用「分片 + 间隔」的 SSE 模拟真实流式思考
+  $('quick-new-chat').click()
+  await sleep(200)
+  globalThis.fetch = async (u, opts) => {
+    const enc = new TextEncoder()
+    const queue = []
+    const push = (delta) => queue.push('data: ' + JSON.stringify({ choices: [{ index: 0, delta }] }) + '\n\n')
+    ;['正在分析需求', '，先看边界条件', '，再定最终方案'].forEach((t) => push({ reasoning_content: t }))
+    ;['思考完毕，', '这是答案正文。'].forEach((t) => push({ content: t }))
+    queue.push('data: [DONE]\n\n')
+    const stream = new globalThis.ReadableStream({
+      start(c) {
+        ;(function pump() {
+          const chunk = queue.shift()
+          if (!chunk) { c.close(); return }
+          c.enqueue(enc.encode(chunk))
+          setTimeout(pump, 70)
+        })()
+      }
+    })
+    return { ok: true, status: 200, body: stream }
+  }
+  $('input').value = '请思考后回答'
+  $('btn-action').click()
+  await waitFor(() => doc.querySelectorAll('.msg.assistant .thinking-block').length > 0, 5000, '流式中出现思考块')
+  const streamMsgs = doc.querySelectorAll('.msg.assistant')
+  ck('思考链块在流式中出现', !!streamMsgs.length && !!doc.querySelector('.msg.assistant .thinking-block'))
+  ck('流式中是思考中状态', !!doc.querySelector('.msg.assistant .thinking-status'))
+  ck('流式中思考块有图钉可点区域', !!doc.querySelector('.msg.assistant .thinking-toggle-btn'))
+  // 流式期间点击展开
+  doc.querySelector('.msg.assistant .thinking-header').click()
+  await sleep(80)
+  ck('流式中可展开（事件委托生效）', doc.querySelector('.msg.assistant .thinking-content').classList.contains('expanded'))
+  // 等后续 delta 到来后展开状态应保留（状态表恢复，不被重渲染拍回折叠）
+  await sleep(320)
+  ck('流式重渲染后展开状态保留', doc.querySelector('.msg.assistant .thinking-content').classList.contains('expanded'))
+  // 流式中再点折叠
+  doc.querySelector('.msg.assistant .thinking-header').click()
+  await sleep(80)
+  ck('流式中可折叠', !doc.querySelector('.msg.assistant .thinking-content').classList.contains('expanded'))
+  // 流式结束后
+  await waitFor(() => !$('btn-action').classList.contains('stop'), 15000, '思考链流式结束')
+  await sleep(300)
+  const finalBlock = doc.querySelector('.msg.assistant .thinking-block')
+  ck('完成后是思考过程块', !!finalBlock && finalBlock.classList.contains('thinking-complete'))
+  const finalContent = finalBlock ? finalBlock.querySelector('.thinking-content') : null
+  const finalBtn = finalBlock ? finalBlock.querySelector('.thinking-toggle-btn') : null
+  ck('完成后默认折叠且内容为空', !!finalContent && !finalContent.classList.contains('expanded') && finalContent.innerHTML === '')
+  // 完成后点击展开
+  finalBlock.querySelector('.thinking-header').click()
+  await sleep(100)
+  ck('完成后可展开', finalContent.classList.contains('expanded'))
+  ck('展开显示思考全文', finalContent.textContent.indexOf('正在分析需求') >= 0 && finalContent.textContent.indexOf('再定最终方案') >= 0)
+  ck('展开时按钮显示折叠', finalBtn.textContent === '折叠')
+  const bodyClone = doc.querySelector('.msg.assistant .content').cloneNode(true)
+  bodyClone.querySelectorAll('.thinking-block').forEach((n) => n.remove())
+  ck('正文不含思考内容', !bodyClone.textContent.includes('正在分析需求'))
+  ck('正文含答案内容', doc.querySelector('.msg.assistant .content').textContent.includes('这是答案正文'))
+  // 再点折叠回去
+  finalBlock.querySelector('.thinking-header').click()
+  await sleep(100)
+  ck('完成后可折叠', !finalContent.classList.contains('expanded') && finalContent.innerHTML === '')
 
   ck('无致命 JS 错误', errors.length === 0)
   let fail = 0
