@@ -35,7 +35,7 @@
       theme: 'system',
       thinkingEffort: 'medium', // 思考强度：off/low/medium/high
       libraryAuto: true,        // 自动收集 AI 回复中的代码块到资料库
-      mode: 'chat'              // 模式：chat（聊天）/ workbench（工作台：VFS + Git + 工具）
+      mode: 'chat'              // 模式：chat（聊天）/ workbench（智能体：VFS + Git + 工具）
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -64,7 +64,7 @@
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
  }
- /* 工作台 AI 工具定义（工作模式下可被模型调用） */
+ /* 智能体 AI 工具定义（工作模式下可被模型调用） */
  var WORKBENCH_TOOLS = [
    {
      type: "function",
@@ -141,7 +141,7 @@
    }
  ]
 
- /* 执行工作台工具调用 */
+ /* 执行智能体工具调用 */
  async function runWorkbenchTool(toolCall) {
    var name = toolCall.function.name
    var args = {}
@@ -150,7 +150,7 @@
    var result
    try {
      if (!window.Workspace) {
-       result = '工作台未加载，无法调用工具'
+       result = '智能体未加载，无法调用工具'
      } else if (name === 'readFile') {
        result = await window.Workspace.readFile(args.path)
      } else if (name === 'writeFile') {
@@ -344,14 +344,14 @@
     var el = $('chat-title')
     if (!el) return
     if (currentMode() === 'workbench') {
-      el.textContent = '工作台'
+      el.textContent = '智能体'
       return
     }
     var c = activeChat()
     el.textContent = c ? (c.title || '新对话') : 'Meilin'
   }
 
-  /* ---------------- 模式：聊天 / 工作台 ---------------- */
+  /* ---------------- 模式：聊天 / 智能体 ---------------- */
   function currentMode() {
     return state.settings.mode === 'workbench' ? 'workbench' : 'chat'
   }
@@ -359,7 +359,7 @@
   function updateModeChip() {
     var mode = currentMode()
     var label = $('mode-chip-label')
-    if (label) label.textContent = mode === 'workbench' ? '工作台' : '聊天'
+    if (label) label.textContent = mode === 'workbench' ? '智能体' : '聊天'
     var ico = $('mode-chip-ico')
     if (ico) ico.innerHTML = svgIcon(mode === 'workbench' ? 'terminal' : 'chat', 'mode-ico-svg')
     var btn = $('mode-chip')
@@ -368,10 +368,12 @@
 
   /* 终端面板与右上角圆形按钮：复用 slideOpen/slideClose 与 springAnimate 弹簧动画 */
   var terminalOrbAnim = null
+  var terminalPanelOpen = false  // 终端面板是否打开（独立于模式）
 
   function applyTerminalPanel(show, animate) {
     var panel = $('terminal-panel')
     if (!panel) return
+    terminalPanelOpen = show
     if (show) {
       if (animate) { slideOpen(panel); return }
       slideTokens.set(panel, (slideTokens.get(panel) || 0) + 1)
@@ -393,9 +395,11 @@
     var btn = $('terminal-btn')
     if (!btn) return
     var ico = $('terminal-btn-ico')
-    if (ico) ico.innerHTML = svgIcon(show ? 'chat' : 'terminal', 'terminal-orb-svg')
-    btn.setAttribute('aria-label', show ? '返回聊天' : '打开终端')
-    btn.title = show ? '返回聊天' : '终端'
+    // show=智能体模式（按钮可见）；图标根据面板是否打开区分
+    var panelOpen = terminalPanelOpen
+    if (ico) ico.innerHTML = svgIcon(panelOpen ? 'chat' : 'terminal', 'terminal-orb-svg')
+    btn.setAttribute('aria-label', panelOpen ? '返回聊天' : '打开终端')
+    btn.title = panelOpen ? '返回聊天' : '终端'
     if (terminalOrbAnim) {
       try { terminalOrbAnim.cancel() } catch (e) {}
       terminalOrbAnim = null
@@ -429,12 +433,13 @@
     }
   }
 
-  /** 应用当前模式：聊天模式保持原样；工作台模式叠加全屏终端侧滑面板（不替换聊天界面） */
+  /** 应用当前模式：聊天模式保持原样；智能体模式保留聊天界面，AI 可调用工具，
+   *  终端面板不自动打开，由右上角按钮手动开关（避免遮挡聊天输入框） */
   function applyMode(animate) {
     var mode = currentMode()
     var isWorkbench = mode === 'workbench'
     document.body.classList.toggle('mode-workbench', isWorkbench)
-    applyTerminalPanel(isWorkbench, !!animate)
+    // 智能体模式下不自动打开终端面板，保持聊天界面完整可用
     applyTerminalOrb(isWorkbench, !!animate)
     updateModeChip()
     updateChatTitle()
@@ -461,15 +466,8 @@
       scrollToBottom()
       inputEl.focus()
     } else {
-      var focusTerminal = function () {
-        var ti = $('terminal-input')
-        if (ti && currentMode() === 'workbench') ti.focus()
-      }
-      if (window.Workspace) {
-        window.Workspace.open().then(focusTerminal).catch(function () { focusTerminal() })
-      } else {
-        focusTerminal()
-      }
+      // 智能体模式：保持聊天界面，不自动打开终端面板，用户可随时通过右上角按钮手动打开
+      inputEl.focus()
     }
   }
 
@@ -481,8 +479,8 @@
       ti.value = ''
       try { ti.focus() } catch (e) {}
     }
-    if (!window.Workspace) { toast('工作台未加载'); return }
-    try { await window.Workspace.exec(text) } catch (e) { toast('工作台出错：' + (e && e.message || e)) }
+    if (!window.Workspace) { toast('智能体未加载'); return }
+    try { await window.Workspace.exec(text) } catch (e) { toast('智能体出错：' + (e && e.message || e)) }
     if (ti && currentMode() === 'workbench') ti.focus()
   }
 
@@ -2408,7 +2406,7 @@
         var cur = currentMode()
         showCtxMenu(modeBtn, [
           { icon: 'chat', label: '聊天模式' + (cur === 'chat' ? '（当前）' : ''), fn: function () { setMode('chat') } },
-          { icon: 'terminal', label: '工作台模式' + (cur === 'workbench' ? '（当前）' : ''), fn: function () { setMode('workbench') } }
+          { icon: 'terminal', label: '智能体模式' + (cur === 'workbench' ? '（当前）' : ''), fn: function () { setMode('workbench') } }
         ])
       }
     }
@@ -2416,15 +2414,30 @@
     var terminalBtn = $('terminal-btn')
     if (terminalBtn) {
       terminalBtn.onclick = function () {
-        setMode(currentMode() === 'workbench' ? 'chat' : 'workbench')
+        // 右上角按钮：打开/关闭终端面板（不切换模式）
+        var panel = $('terminal-panel')
+        if (!panel) return
+        if (panel.hidden) {
+          applyTerminalPanel(true, true)
+          applyTerminalOrb(currentMode() === 'workbench', false)
+        } else {
+          applyTerminalPanel(false, true)
+          applyTerminalOrb(currentMode() === 'workbench', false)
+        }
       }
     }
     var terminalClose = $('terminal-close')
-    if (terminalClose) terminalClose.onclick = function () { setMode('chat') }
+    if (terminalClose) terminalClose.onclick = function () {
+      applyTerminalPanel(false, true)
+      applyTerminalOrb(currentMode() === 'workbench', false)
+    }
     var terminalPanelEl = $('terminal-panel')
     if (terminalPanelEl) {
       var terminalMask = terminalPanelEl.querySelector('.modal-mask')
-      if (terminalMask) terminalMask.onclick = function () { setMode('chat') }
+      if (terminalMask) terminalMask.onclick = function () {
+        applyTerminalPanel(false, true)
+        applyTerminalOrb(currentMode() === 'workbench', false)
+      }
     }
     var terminalFormEl = $('terminal-form')
     var terminalInputEl = $('terminal-input')
