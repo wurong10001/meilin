@@ -1783,12 +1783,16 @@
         // 流式结束后再次渲染 KaTeX，确保所有公式都被正确处理
         var content = node.querySelector('.content')
         renderMath(content)
-        // 自动发送排队中的下一条消息
-        if (state.sendQueue.length > 0) {
-          var nextText = state.sendQueue.shift()
-          inputEl.value = nextText
-          autoGrow()
-          send()
+        // 自动发送排队中的下一条消息（防御性：即使上述步骤出错也尝试处理队列）
+        try {
+          if (state.sendQueue.length > 0) {
+            var nextText = state.sendQueue.shift()
+            inputEl.value = nextText
+            autoGrow()
+            send()
+          }
+        } catch (e) {
+          console.warn('处理消息队列出错：', e)
         }
       })
   }

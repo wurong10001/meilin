@@ -466,7 +466,7 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   gitSrv.server.close()
   try { fsMod.rmSync(tmpRoot, { recursive: true, force: true }) } catch (e) {}
 
-  ck('无致命 JS 错误', errors.length === 0)
+ck('无致命 JS 错误', errors.length === 0)
   let fail = 0
   for (const [name, ok] of checks) { console.log((ok ? '  ✔ ' : '  ✘ ') + name); if (!ok) fail++ }
   if (errors.length) console.log('   错误：\n   ' + errors.slice(0, 5).join('\n   '))
