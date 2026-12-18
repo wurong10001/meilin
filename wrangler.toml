@@ -9,7 +9,13 @@ binding = "ASSETS"
 
 # 可选的服务端环境变量。值在 CF 网页端添加，不要写在这里：
 #   Cloudflare → Workers & Pages → 选 Worker → 设置 → 变量和机密
-#     URL    第三方 AI 域名（类型：文本）   如 https://api.deepseek.com/v1
-#     KEY    令牌（类型：Secret）           如 sk-...
-#     MODEL  默认模型（类型：文本，可选）   如 deepseek-chat
+#     URL      第三方 AI 域名（类型：文本）   如 https://api.deepseek.com/v1
+#     KEY      令牌（类型：Secret）           如 sk-...
+#     MODEL    默认模型（类型：文本，可选）   如 deepseek-chat
+#     nim-key  NVIDIA NIM API Key（类型：Secret，可选） 用于访问 NIM 模型
 #     GIT_HOSTS  Git 代理白名单（逗号分隔，可选）默认 github.com,gitee.com,gitlab.com,codeberg.org
+#
+# NVIDIA NIM 模型通道：
+# - 使用 nim-key 环境变量访问 https://integrate.api.nvidia.com/v1
+# - 模型列表为固定的 15 个 NIM 模型，无需手动输入模型 ID
+# - 高并发时可能返回 429，表示模型排队中，请稍后重试
