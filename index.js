@@ -27,24 +27,24 @@
 const DEFAULT_BASE = 'https://api.deepseek.com/v1'
 const NIM_BASE = 'https://integrate.api.nvidia.com/v1'
 
-/** NVIDIA NIM 渠道的固定模型列表（不自动调用 /api/models 获取）
- *  这些是排队模型：429 = 排队中；仅 NIM 渠道可用。 */
+/** 排队模型渠道的固定模型列表（不自动调用 /api/models 获取）
+ *  这些是排队模型：429 = 排队中；仅排队模型渠道可用。按模型名 A-Z 排序。 */
 const NIM_MODELS = [
-  'moonshotai/kimi-k3.1-pro',
-  'qwen/qwen4-35b-a3b',
-  'nvidia/nemotron-3-ultra-550b-a55b',
-  'nvidia/nemotron-3.5-lightning-30b-a3b',
-  'nvidia/nemotron-3.5-bolt-e4b',
+  'bigcode/starcoder2-15b',
+  'google/gemma-3-12b-it',
+  'google/gemma-3-4b-it',
   'minimaxai/minimax-m3.1-flash',
-  'z-ai/glm-5.3-flash',
+  'moonshotai/kimi-k3.1-pro',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+  'nvidia/nemotron-3-ultra-550b-a55b',
+  'nvidia/nemotron-3.5-bolt-e4b',
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'qwen/qwen4-35b-a3b',
   'stepfun-ai/step-5-preview',
   'thinkingmachines/inkling-2-mini',
   'thinkingmachines/inkling-2-small',
-  'bigcode/starcoder2-15b',
-  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-  'nvidia/nemotron-3.5-super-vl-120b-a12b',
-  'google/gemma-3-12b-it',
-  'google/gemma-3-4b-it'
+  'z-ai/glm-5.3-flash'
 ]
 
 function json(status, obj) {
@@ -61,7 +61,7 @@ function getConfig(env) {
     apiBase: (env.URL || DEFAULT_BASE).replace(/\/+$/, ''),
     apiKey: env.KEY || '',
     model: env.MODEL || 'deepseek-chat',
-    // NVIDIA NIM 渠道：读取 .env / 环境变量里的 nim-key（也兼容 NIM_KEY）
+    // 排队模型渠道：读取 .env / 环境变量里的 nim-key（也兼容 NIM_KEY）
     nimBase: NIM_BASE,
     nimKey: env['nim-key'] || env.NIM_KEY || env.nim_key || ''
   }

@@ -1341,12 +1341,13 @@
       html += '</optgroup>'
     }
 
-    // 分组 1.5：NVIDIA NIM（服务端固定模型列表，不走 /api/models 自动获取）
+    // 分组 1.5：排队模型（服务端固定模型列表，不走 /api/models 自动获取）
     var nimList = (state.serverConfig && state.serverConfig.nimHasKey && state.serverConfig.nimModels) ? state.serverConfig.nimModels : []
     if (nimList.length) {
-      html += '<optgroup label="NVIDIA NIM">'
+      html += '<optgroup label="排队模型">'
       nimList.forEach(function (m) {
-        html += '<option value="nim:' + esc(m) + '"' + (cur === 'nim:' + m ? ' selected' : '') + '>' + esc(m) + '</option>'
+        var displayName = m.split('/').pop()
+        html += '<option value="nim:' + esc(m) + '"' + (cur === 'nim:' + m ? ' selected' : '') + '>' + esc(displayName) + '</option>'
       })
       html += '</optgroup>'
     }
@@ -1456,9 +1457,10 @@
     var model = $('model-picker-label')
     var effort = getCurrentThinkingEffort()
     if (chip) chip.textContent = EFFORT_LABELS[effort] || effort
-    if (model) model.textContent = state.active && state.active.model ? state.active.model : '选择模型'
+    var displayModel = state.active && state.active.model ? state.active.model.split('/').pop() : '选择模型'
+    if (model) model.textContent = displayModel
     if ($('effort-chip')) {
-      $('effort-chip').setAttribute('aria-label', '当前模型 ' + (model ? model.textContent : '') + '，思考强度 ' + (EFFORT_LABELS[effort] || effort))
+      $('effort-chip').setAttribute('aria-label', '当前模型 ' + displayModel + '，思考强度 ' + (EFFORT_LABELS[effort] || effort))
     }
   }
 
