@@ -40,12 +40,20 @@ const NIM_MODELS = [
   'nvidia/nemotron-3.5-bolt-e4b',
   'nvidia/nemotron-3.5-lightning-30b-a3b',
   'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'poolside/laguna-xs-2.1',
   'qwen/qwen4-35b-a3b',
   'stepfun-ai/step-5-preview',
   'thinkingmachines/inkling-2-mini',
   'thinkingmachines/inkling-2-small',
   'z-ai/glm-5.3-flash'
 ]
+
+/** 模型参数配置（上下文窗口、思考支持等），供前端或服务端参考 */
+const MODEL_PARAMS = {
+  'poolside/laguna-xs-2.1': { context_window: 262144, max_output_tokens: 8192, supports_thinking: false, supports_tools: false, model_type: 'coding' },
+  'moonshotai/kimi-k3.1-pro': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm' },
+  'qwen/qwen4-35b-a3b': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm' }
+}
 
 function json(status, obj) {
   return new Response(JSON.stringify(obj), {
@@ -96,10 +104,10 @@ async function apiChat(request, cfg) {
   if (!messages.length) {
     return json(400, { error: { message: 'messages 不能为空' } })
   }
-  // 渠道判定：显式 channel='nim'，或模型命中 NIM 固定列表
+  // 渠道判定：显式 channel='nim'，或模型命中排队模型固定列表
   const isNim = payload?.channel === 'nim' || NIM_MODELS.includes(payload?.model)
   if (isNim && !cfg.nimKey) {
-    return json(500, { error: { message: '服务器还没配置 NIM KEY：请在 .env 或 Worker 变量里添加 nim-key。' } })
+    return json(500, { error: { message: '服务器还没配置排队模型 KEY：请在 .env 或 Worker 变量里添加 nim-key。' } })
   }
   if (!isNim && !cfg.apiKey) {
     return json(500, { error: { message: '服务器还没配置 KEY：Cloudflare → Worker → 设置 → 变量和机密 → 添加 URL 和 KEY。' } })
@@ -184,13 +192,14 @@ async function apiModels(cfg) {
   })
 }
 
-/** 只回传非敏感信息：模型名 + 是否已配好服务端 Key + NIM 固定模型列表 */
+/** 只回传非敏感信息：模型名 + 是否已配好服务端 Key + 排队模型列表 + 模型参数 */
 function apiConfig(cfg) {
   return json(200, {
     model: cfg.model,
     hasKey: !!cfg.apiKey,
     nimHasKey: !!cfg.nimKey,
-    nimModels: NIM_MODELS
+    nimModels: NIM_MODELS,
+    modelParams: MODEL_PARAMS
   })
 }
 
@@ -422,6 +431,6 @@ if (typeof process !== 'undefined' && process.versions?.node && !globalThis.CF_W
       console.log('meilin 本地服务：http://localhost:' + PORT)
       console.log('  上游：' + cfg.apiBase + '/chat/completions')
       console.log('  KEY ：' + (cfg.apiKey ? '已配置（' + cfg.apiKey.slice(0, 4) + '…）' : '未配置（用 URL=... KEY=... 启动）'))
-      console.log('  NIM ：' + cfg.nimBase + '/chat/completions（' + (cfg.nimKey ? '已配置 nim-key' : '未配置 nim-key') + '）')
+      console.log('  排队模型 ：' + cfg.nimBase + '/chat/completions（' + (cfg.nimKey ? '已配置 nim-key' : '未配置 nim-key') + '）')
     })
 }

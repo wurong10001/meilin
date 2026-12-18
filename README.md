@@ -24,7 +24,7 @@ ChatGPT 风格的 AI 聊天网页。纯静态前端 + Cloudflare Worker 服务�
 
 ## 排队模型
 
-本项目支持通过 `nim-key` 访问排队模型。模型列表为固定的 15 个模型，按模型名 A-Z 排序，无需手动输入：
+本项目支持通过 `nim-key` 访问排队模型。模型列表为固定的 16 个模型，按模型名 A-Z 排序，无需手动输入：
 
 | 模型 ID | 说明 |
 |---|---|
@@ -38,6 +38,7 @@ ChatGPT 风格的 AI 聊天网页。纯静态前端 + Cloudflare Worker 服务�
 | nvidia/nemotron-3.5-bolt-e4b | 诺亚谷 bolt 版 |
 | nvidia/nemotron-3.5-lightning-30b-a3b | 诺亚谷 lightning 版 |
 | nvidia/nemotron-3.5-super-vl-120b-a12b | 视觉语言模型 |
+| poolside/laguna-xs-2.1 | Poolside 编程模型 (256K 上下文) |
 | qwen/qwen4-35b-a3b | 通义千问 Qwen4 |
 | stepfun-ai/step-5-preview | 步步科技 step-5 |
 | thinkingmachines/inkling-2-mini | Inkling 小型模型 |

@@ -42,7 +42,7 @@
     streaming: false,
     ctrl: null,
     sendQueue: [],   // 等待发送的消息队列
-    serverConfig: { model: '', hasKey: false, nimHasKey: false, nimModels: [] }
+    serverConfig: { model: '', hasKey: false, nimHasKey: false, nimModels: [], modelParams: {} }
   }
 
   var $ = function (id) { return document.getElementById(id) }
@@ -1415,6 +1415,12 @@
     return eff
   }
 
+  /** 获取模型参数（上下文窗口、最大输出等） */
+  function getModelParams(modelId) {
+    if (!modelId || !state.serverConfig?.modelParams) return {}
+    return state.serverConfig.modelParams[modelId] || {}
+  }
+
   /** 根据 thinking_effort 等级更新滑动条显示 */
   function updateThinkingEffortUI(effortList) {
     var slider = $('s-thinking')
@@ -1568,7 +1574,7 @@
         badge.textContent = '免费可用'
         badge.classList.add('ok')
       } else if (d.nimHasKey) {
-        badge.textContent = 'NIM 可用'
+        badge.textContent = '排队模型可用'
         badge.classList.add('ok')
       } else {
         badge.textContent = '服务器未配 Key'
