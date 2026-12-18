@@ -967,6 +967,52 @@
     })
   }
 
+  /** 基于事件日志按时序渲染：thinking → tool_call → thinking → tool_call ... */
+  function renderEventLog(eventLog, msg, keyBase, isThinking) {
+    if (!eventLog || !eventLog.length) {
+      // 回退：无事件日志时使用旧方式（工具调用组 + 思考链）
+      var clean = sanitizeContent(msg.content)
+      return renderToolCalls(msg.toolCalls) + renderMessageContent(clean, isThinking, keyBase)
+    }
+    var out = ''
+    eventLog.forEach(function (e) {
+      if (e.kind === 'thinking') {
+        out += renderThinkingBlock(e.text, e.live, (keyBase || 'm') + ':th:' + e.idx)
+      } else if (e.kind === 'tool_call') {
+        var tool = msg.toolCalls && msg.toolCalls[e.index]
+        if (tool) out += renderToolCallSingle(tool, e.index, keyBase + ':tc:' + e.index)
+      }
+    })
+    return out
+  }
+
+  /** 渲染单个工具调用（不加 group 包裹） */
+  function renderToolCallSingle(tool, index, keyBase) {
+    var title = tool.name || '等待工具名称…'
+    var status = tool.status === 'completed'
+      ? (tool.error ? '执行失败' : '执行完成')
+      : tool.status === 'executing' ? '正在执行'
+        : tool.status === 'requested' ? '等待执行' : '正在生成调用'
+    var args = formatToolArguments(tool.arguments || '')
+    var resultHtml = tool.result === undefined ? '' :
+      '<div class="tool-call-result-label">执行结果</div><pre class="tool-call-result"><code>' + esc(formatToolArguments(tool.result)) + '</code></pre>'
+    var stateClass = tool.status === 'completed' ? ' tool-call-completed'
+      : tool.status === 'requested' ? ' tool-call-requested'
+        : tool.status === 'executing' ? ' tool-call-executing' : ' tool-call-running'
+    return '<section class="thinking-block tool-call-block' + stateClass + '" data-tool-index="' + index + '">' +
+      '<div class="thinking-header tool-call-header" role="button" tabindex="0" aria-expanded="' + (tool.expanded ? 'true' : 'false') + '">' +
+      '<span class="tool-call-status">' + esc(status) + '</span>' +
+      '<span class="tool-call-name">' + esc(title) + '</span>' +
+      '<span class="tool-call-chevron" aria-hidden="true"></span>' +
+      '</div>' +
+      '<div class="thinking-content tool-call-content' + (tool.expanded ? ' expanded' : '') + '"' +
+      (tool.expanded ? '' : ' hidden') + '>' +
+      '<div class="tool-call-meta">' + (tool.id ? '<span>调用 ID：' + esc(tool.id) + '</span>' : '') +
+      '<span>' + esc(status) + '</span></div>' +
+      '<div class="tool-call-result-label">参数</div><pre><code>' + esc(args || '等待参数…') + '</code></pre>' + resultHtml +
+      '</div></section>'
+  }
+
   /** 渲染单条消息的完整 HTML（原始文本 → 思考链块 + 正文）
    *  clean 是 sanitizeContent 的结果；isThinking 表示是否还在思考中
    */
@@ -1042,10 +1088,12 @@
       var isAssistant = m.role === 'assistant'
       var clean = sanitizeContent(m.content)
       // 助手消息处理思考链；所有消息的文本都经过安全 Markdown 渲染。
-      // 正确顺序：工具调用在前（模型思考后决定调用），然后是思考链+正文
+      // 基于事件日志按时序渲染：thinking → tool_call → thinking → tool_call ...
       var contentHtml = m.role === 'user'
         ? MD.render(clean)
-        : renderToolCalls(m.toolCalls) + renderMessageContent(clean, false, c.id + ':' + i)
+        : (m.eventLog && m.eventLog.length
+            ? renderEventLog(m.eventLog, m, c.id + ':' + i, false)
+            : renderToolCalls(m.toolCalls) + renderMessageContent(clean, false, c.id + ':' + i))
       if (m.error) {
         contentHtml = '<div class="message-error-content"><span class="message-error-icon" title="请求失败">' +
           svgIcon('warning') + '</span><div>' + contentHtml + '</div></div>'
@@ -1613,7 +1661,7 @@
   }
 
   /** 按当前选中模型发请求 */
-  function requestChat(messages, onDelta, signal, onUsage, tools, onToolCalls) {
+  function requestChat(messages, onDelta, signal, onUsage, tools, onToolCalls, onEventLog) {
     var a = state.active
     var temperature = typeof state.settings.temperature === 'number' ? state.settings.temperature : 0.7
     var thinkingEffort = getCurrentThinkingEffort()
@@ -1642,14 +1690,14 @@
           Authorization: 'Bearer ' + p.apiKey
         },
         body: JSON.stringify(bodyObj)
-      }, onDelta, signal, onUsage, onToolCalls)
+      }, onDelta, signal, onUsage, onToolCalls, onEventLog)
     }
 
     // 免费模型：走服务器代理
     return fetchSSE('/api/chat', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bodyObj)
-    }, onDelta, signal, onUsage, onToolCalls)
+    }, onDelta, signal, onUsage, onToolCalls, onEventLog)
   }
 
   /** 各家 OpenAI 兼容端的推理字段不统一，这里归一成一段文本
@@ -1682,7 +1730,7 @@
     return ''
   }
 
-  function fetchSSE(url, init, onDelta, signal, onUsage, onToolCalls) {
+  function fetchSSE(url, init, onDelta, signal, onUsage, onToolCalls, onEventLog) {
     return fetch(url, Object.assign({ method: 'POST' }, init, { signal: signal })).then(function (res) {
       if (!res.ok || !res.body) {
         return res.text().then(function (t) {
@@ -1697,6 +1745,7 @@
       var full = ''
       var toolCalls = {} // index -> {id, name, arguments}
       var phase = 'answer' // 'think' | 'answer'：把独立推理字段归一成 <thinking> 包裹的正文
+      var thinkingEventIdx = 0
 
       function push(text) {
         if (!text) return
@@ -1713,6 +1762,16 @@
         if (phase === 'think') {
           phase = 'answer'
           push('\n</thinking>\n\n')
+        }
+      }
+      function recordThinking(text, isLive) {
+        if (onEventLog) {
+          onEventLog({ kind: 'thinking', text: text, live: isLive, idx: thinkingEventIdx++ })
+        }
+      }
+      function recordToolCall(index) {
+        if (onEventLog) {
+          onEventLog({ kind: 'tool_call', index: index, timestamp: Date.now() })
         }
       }
 
@@ -1745,12 +1804,14 @@
                   delta.tool_calls.forEach(function (tc) {
                     if (!tc) return
                     var idx = Number.isInteger(tc.index) ? tc.index : Object.keys(toolCalls).length
-                    if (!toolCalls[idx]) toolCalls[idx] = { index: idx, id: '', name: '', arguments: '', status: 'streaming', expanded: false }
+                    var isNew = !toolCalls[idx]
+                    if (isNew) toolCalls[idx] = { index: idx, id: '', name: '', arguments: '', status: 'streaming', expanded: false }
                     if (tc.id) toolCalls[idx].id += tc.id
                     if (tc.function) {
                       if (tc.function.name) toolCalls[idx].name += tc.function.name
                       if (tc.function.arguments) toolCalls[idx].arguments += tc.function.arguments
                     }
+                    if (isNew && onEventLog) recordToolCall(idx)
                   })
                   if (onToolCalls) onToolCalls(Object.keys(toolCalls).map(function (key) { return Object.assign({}, toolCalls[key]) }))
                 } else if (delta.function_call) {
@@ -1766,8 +1827,15 @@
                   if (onToolCalls) onToolCalls(Object.keys(toolCalls).map(function (key) { return Object.assign({}, toolCalls[key]) }))
                 }
                 var think = pickReasoning(delta)
-                if (think) openThink(), push(think)
-                if (delta.content) closeThink(), push(delta.content)
+                if (think) {
+                  openThink()
+                  recordThinking(think, true)
+                  push(think)
+                }
+                if (delta.content) {
+                  closeThink()
+                  push(delta.content)
+                }
               } catch (e) {}
             }
           }
@@ -1816,6 +1884,8 @@
       effort: getCurrentThinkingEffort()
     }
     msg.toolCalls = []
+    // 事件日志：按时间顺序记录 thinking / tool_call / content 事件
+    msg.eventLog = []
     c.messages.push(msg)
     var msgIndex = c.messages.length - 1
     var node = renderStreamingShell()
@@ -1827,8 +1897,8 @@
       var content = node.querySelector('.content')
       var clean = sanitizeContent(msg.content)
       var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
-      // 正确顺序：工具调用在前，然后是思考链+正文
-      content.innerHTML = renderToolCalls(msg.toolCalls) + renderMessageContent(clean, isThinking, c.id + ':' + msgIndex)
+      // 基于事件日志按时序渲染：thinking → tool_call → thinking → tool_call ...
+      content.innerHTML = renderEventLog(msg.eventLog, msg, c.id + ':' + msgIndex, isThinking)
       bindToolCallToggles(node, msg)
       renderMath(content)
       scrollToBottom()
@@ -1892,7 +1962,8 @@
         state.ctrl.signal,
         function (usage) { if (usage) msg.usage = usage },
         tools,
-        updateToolCalls
+        updateToolCalls,
+        function (e) { if (e.kind === 'tool_call') e.round = toolRound; msg.eventLog.push(e); renderCurrentMessage() }
       )
       return result
     }
@@ -1907,17 +1978,7 @@
           if (tp) tp.remove()
         }
         msg.content += delta
-        var content = node.querySelector('.content')
-        // 先清洗，再检查思考状态：是否有 <thinking> 且尚未闭合
-        var clean = sanitizeContent(msg.content)
-        var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
-        // 正确顺序：工具调用在前，然后是思考链+正文
-        var contentHtml = renderToolCalls(msg.toolCalls) + renderMessageContent(clean, isThinking, c.id + ':' + msgIndex)
-        content.innerHTML = contentHtml
-        bindToolCallToggles(node, msg)
-        // 渲染 KaTeX 数学公式
-        renderMath(content)
-        scrollToBottom()
+        renderCurrentMessage()
       },
       state.ctrl.signal,
       function (usage) {
@@ -1927,7 +1988,8 @@
         }
       },
       tools,
-      updateToolCalls
+      updateToolCalls,
+      function (e) { if (e.kind === 'tool_call') e.round = toolRound; msg.eventLog.push(e); renderCurrentMessage() }
     )
       .then(async function (result) {
         // 处理工具调用（最多 3 轮）
