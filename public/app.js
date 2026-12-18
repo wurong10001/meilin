@@ -156,6 +156,29 @@
    }
  ]
 
+ function parseBingResults(html, limit) {
+   var doc = new DOMParser().parseFromString(String(html || ''), 'text/html')
+   var maxResults = Math.max(0, Math.min(50, Math.floor(Number(limit) || 50)))
+   var results = []
+   Array.prototype.forEach.call(doc.querySelectorAll('li.b_algo'), function (item) {
+     if (results.length >= maxResults) return
+     var link = item.querySelector('h2 a')
+     var title = link && link.textContent.replace(/\s+/g, ' ').trim()
+     var href = link && link.getAttribute('href')
+     if (!title || !href) return
+     try {
+       href = new URL(href, location.href).href
+       if (!/^https?:$/.test(new URL(href).protocol)) return
+     } catch (e) {
+       return
+     }
+     var excerpt = item.querySelector('.b_caption p') || item.querySelector('.b_caption') || item.querySelector('p')
+     var snippet = excerpt ? excerpt.textContent.replace(/\s+/g, ' ').trim() : ''
+     results.push({ title: title, url: href, snippet: snippet })
+   })
+   return results
+ }
+
  /* 执行工作模式工具调用 */
  async function runWorkbenchTool(toolCall) {
    var name = toolCall.name
@@ -184,7 +207,7 @@
        })
        if (!res.ok) throw new Error("Bing 搜索失败：" + res.status)
        var html = await res.text()
-       result = parse_bing_results(html)
+       result = parseBingResults(html, count)
      }
 
    } catch (e) {
