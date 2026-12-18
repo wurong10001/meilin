@@ -142,6 +142,10 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
       const parts = ['好的：\n\n```python\nif True:\n    print("hi")\n```\n\n' + formulaReply, '']
       const stream = new globalThis.ReadableStream({
         start(c) {
+          c.enqueue(enc.encode('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [
+            { index: 0, id: 'call-smoke-1', type: 'function', function: { name: 'lookup_weather', arguments: '{"city":"Tokyo","units":"celsius"}' } }
+          ] }, finish_reason: null }] }) + '\n\n'))
+          c.enqueue(enc.encode('data: ' + JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }) + '\n\n'))
           parts.forEach((t) => c.enqueue(enc.encode('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { content: t }, finish_reason: null }] }) + '\n\n')))
           c.enqueue(enc.encode('data: [DONE]\n\n'))
           c.close()
@@ -167,6 +171,10 @@ $$f(x) = \begin{cases} x^2, & x \geq 0 \\ -x, & x < 0 \end{cases}$$`
   ck('代码语法颜色保持内置高亮', !!doc.querySelector('.msg.assistant .tok-kw') && !doc.querySelector('.msg.assistant pre.code').classList.contains('monaco-colored'))
   ck('请求体带 thinking_effort', capturedBody && typeof capturedBody.thinking_effort === 'string')
   ck('代码块有保存按钮', !!doc.querySelector('.save-code'))
+  ck('工具调用以思考链样式显示详情', !!doc.querySelector('.tool-call-block .tool-call-header') && /lookup_weather/.test(doc.querySelector('.tool-call-block').textContent))
+  const toolHeader = doc.querySelector('.tool-call-header')
+  toolHeader.click()
+  ck('展开后显示工具调用参数', !doc.querySelector('.tool-call-content').hidden && /Tokyo/.test(doc.querySelector('.tool-call-content').textContent))
   ck('助手消息有存文件按钮', !!doc.querySelector('[data-savefile]'))
   ck('插件注入消息操作（字数）', !!doc.querySelector('[data-plugact]'))
 

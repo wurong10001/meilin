@@ -867,6 +867,71 @@
     )
   }
 
+  function formatToolArguments(value) {
+    if (typeof value !== 'string') {
+      try { return JSON.stringify(value, null, 2) || String(value || '') } catch (e) { return String(value) }
+    }
+    try { return JSON.stringify(JSON.parse(value), null, 2) } catch (e) { return value }
+  }
+
+  function renderToolCalls(toolCalls) {
+    if (!toolCalls || !toolCalls.length) return ''
+    var pending = toolCalls.filter(function (tool) { return tool.status !== 'completed' }).length
+    var summary = pending ? '工具调用进行中 · ' + pending + ' 项' : '工具调用完成 · ' + toolCalls.length + ' 项'
+    return '<div class="tool-call-group">' +
+      '<div class="tool-call-group-title"><span class="tool-call-indicator' + (pending ? ' is-running' : '') + '"></span>' +
+      esc(summary) + '</div>' +
+      toolCalls.map(function (tool, index) {
+        var title = tool.name || '等待工具名称…'
+        var status = tool.status === 'completed'
+          ? (tool.error ? '执行失败' : '执行完成')
+          : tool.status === 'executing' ? '正在执行'
+            : tool.status === 'requested' ? '等待执行' : '正在生成调用'
+        var args = formatToolArguments(tool.arguments || '')
+        var resultHtml = tool.result === undefined ? '' :
+          '<div class="tool-call-result-label">执行结果</div><pre class="tool-call-result"><code>' + esc(formatToolArguments(tool.result)) + '</code></pre>'
+        var stateClass = tool.status === 'completed' ? ' tool-call-completed'
+          : tool.status === 'requested' ? ' tool-call-requested'
+            : tool.status === 'executing' ? ' tool-call-executing' : ' tool-call-running'
+        return '<section class="thinking-block tool-call-block' + stateClass + '" data-tool-index="' + index + '">' +
+          '<div class="thinking-header tool-call-header" role="button" tabindex="0" aria-expanded="' + (tool.expanded ? 'true' : 'false') + '">' +
+          '<span class="tool-call-status">' + esc(status) + '</span>' +
+          '<span class="tool-call-name">' + esc(title) + '</span>' +
+          '<span class="tool-call-chevron" aria-hidden="true"></span>' +
+          '</div>' +
+          '<div class="thinking-content tool-call-content' + (tool.expanded ? ' expanded' : '') + '"' +
+          (tool.expanded ? '' : ' hidden') + '>' +
+          '<div class="tool-call-meta">' + (tool.id ? '<span>调用 ID：' + esc(tool.id) + '</span>' : '') +
+          '<span>' + esc(status) + '</span></div>' +
+          '<div class="tool-call-result-label">参数</div><pre><code>' + esc(args || '等待参数…') + '</code></pre>' + resultHtml +
+          '</div></section>'
+      }).join('') + '</div>'
+  }
+
+  function bindToolCallToggles(root, msg) {
+    if (!root || !msg) return
+    root.querySelectorAll('.tool-call-block').forEach(function (block) {
+      var index = parseInt(block.getAttribute('data-tool-index'), 10)
+      var tool = msg.toolCalls && msg.toolCalls[index]
+      var header = block.querySelector('.tool-call-header')
+      if (!tool || !header) return
+      function toggle() {
+        tool.expanded = !tool.expanded
+        header.setAttribute('aria-expanded', tool.expanded ? 'true' : 'false')
+        var details = block.querySelector('.tool-call-content')
+        details.hidden = !tool.expanded
+        details.classList.toggle('expanded', tool.expanded)
+      }
+      header.onclick = toggle
+      header.onkeydown = function (event) {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault()
+          toggle()
+        }
+      }
+    })
+  }
+
   /** 渲染单条消息的完整 HTML（原始文本 → 思考链块 + 正文）
    *  clean 是 sanitizeContent 的结果；isThinking 表示是否还在思考中
    */
@@ -942,7 +1007,9 @@
       var isAssistant = m.role === 'assistant'
       var clean = sanitizeContent(m.content)
       // 助手消息处理思考链；所有消息的文本都经过安全 Markdown 渲染。
-      var contentHtml = m.role === 'user' ? MD.render(clean) : renderMessageContent(clean, false, c.id + ':' + i)
+      var contentHtml = m.role === 'user'
+        ? MD.render(clean)
+        : renderMessageContent(clean, false, c.id + ':' + i) + renderToolCalls(m.toolCalls)
       if (m.error) {
         contentHtml = '<div class="message-error-content"><span class="message-error-icon" title="请求失败">' +
           svgIcon('warning') + '</span><div>' + contentHtml + '</div></div>'
@@ -1032,6 +1099,10 @@
         setTimeout(function () { btn.textContent = '保存' }, 1400)
         updateEntryCounts()
       }
+    })
+    messagesEl.querySelectorAll('.msg').forEach(function (element, index) {
+      var message = activeChat() && activeChat().messages[index]
+      bindToolCallToggles(element, message)
     })
     // 信息按钮：显示消息详细信息
     messagesEl.querySelectorAll('[data-info]').forEach(function (b) {
@@ -1482,7 +1553,7 @@
   }
 
   /** 按当前选中模型发请求 */
-  function requestChat(messages, onDelta, signal, onUsage, tools) {
+  function requestChat(messages, onDelta, signal, onUsage, tools, onToolCalls) {
     var a = state.active
     var temperature = typeof state.settings.temperature === 'number' ? state.settings.temperature : 0.7
     var thinkingEffort = getCurrentThinkingEffort()
@@ -1510,14 +1581,14 @@
           Authorization: 'Bearer ' + p.apiKey
         },
         body: JSON.stringify(bodyObj)
-      }, onDelta, signal, onUsage)
+      }, onDelta, signal, onUsage, onToolCalls)
     }
 
     // 免费模型：走服务器代理
     return fetchSSE('/api/chat', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bodyObj)
-    }, onDelta, signal, onUsage)
+    }, onDelta, signal, onUsage, onToolCalls)
   }
 
   /** 各家 OpenAI 兼容端的推理字段不统一，这里归一成一段文本
@@ -1550,7 +1621,7 @@
     return ''
   }
 
-  function fetchSSE(url, init, onDelta, signal, onUsage) {
+  function fetchSSE(url, init, onDelta, signal, onUsage, onToolCalls) {
     return fetch(url, Object.assign({ method: 'POST' }, init, { signal: signal })).then(function (res) {
       if (!res.ok || !res.body) {
         return res.text().then(function (t) {
@@ -1609,15 +1680,29 @@
                 var delta = chunk.choices && chunk.choices[0] && (chunk.choices[0].delta || chunk.choices[0].message)
                 if (!delta) continue
                 // 处理工具调用（流式参数分片累积）
-                if (delta.tool_calls) {
+                if (Array.isArray(delta.tool_calls)) {
                   delta.tool_calls.forEach(function (tc) {
-                    var idx = tc.index
-                    if (!toolCalls[idx]) toolCalls[idx] = { id: tc.id, name: '', arguments: '' }
+                    if (!tc) return
+                    var idx = Number.isInteger(tc.index) ? tc.index : Object.keys(toolCalls).length
+                    if (!toolCalls[idx]) toolCalls[idx] = { index: idx, id: '', name: '', arguments: '', status: 'streaming', expanded: false }
+                    if (tc.id) toolCalls[idx].id += tc.id
                     if (tc.function) {
                       if (tc.function.name) toolCalls[idx].name += tc.function.name
                       if (tc.function.arguments) toolCalls[idx].arguments += tc.function.arguments
                     }
                   })
+                  if (onToolCalls) onToolCalls(Object.keys(toolCalls).map(function (key) { return Object.assign({}, toolCalls[key]) }))
+                } else if (delta.function_call) {
+                  var legacyTool = toolCalls[0]
+                  if (!legacyTool) legacyTool = toolCalls[0] = { index: 0, id: 'legacy-function-call', name: '', arguments: '', status: 'streaming', expanded: false }
+                  if (delta.function_call.name) legacyTool.name += delta.function_call.name
+                  if (delta.function_call.arguments) legacyTool.arguments += delta.function_call.arguments
+                  if (onToolCalls) onToolCalls(Object.keys(toolCalls).map(function (key) { return Object.assign({}, toolCalls[key]) }))
+                }
+                var finishReason = chunk.choices && chunk.choices[0] && chunk.choices[0].finish_reason
+                if (finishReason === 'tool_calls' || finishReason === 'function_call') {
+                  Object.keys(toolCalls).forEach(function (key) { toolCalls[key].status = 'requested' })
+                  if (onToolCalls) onToolCalls(Object.keys(toolCalls).map(function (key) { return Object.assign({}, toolCalls[key]) }))
                 }
                 var think = pickReasoning(delta)
                 if (think) openThink(), push(think)
@@ -1669,33 +1754,67 @@
       model: state.active && state.active.model ? state.active.model : '',
       effort: getCurrentThinkingEffort()
     }
+    msg.toolCalls = []
     c.messages.push(msg)
     var msgIndex = c.messages.length - 1
     var node = renderStreamingShell()
     var typingShown = false
     var tools = currentMode() === 'workbench' ? WORKBENCH_TOOLS : null
+    var toolRound = 0
+
+    function renderCurrentMessage() {
+      var content = node.querySelector('.content')
+      var clean = sanitizeContent(msg.content)
+      var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
+      content.innerHTML = renderMessageContent(clean, isThinking, c.id + ':' + msgIndex) + renderToolCalls(msg.toolCalls)
+      bindToolCallToggles(node, msg)
+      renderMath(content)
+      scrollToBottom()
+    }
+
+    function updateToolCalls(calls) {
+      if (!typingShown) {
+        typingShown = true
+        msg.firstTokenAt = Date.now()
+        var typing = node.querySelector('.typing')
+        if (typing) typing.remove()
+      }
+      var previousCalls = msg.toolCalls || []
+      var otherRounds = previousCalls.filter(function (tool) { return tool.round !== toolRound })
+      var currentRound = calls.filter(Boolean).map(function (tool) {
+        var previous = previousCalls.filter(function (item) { return item.round === toolRound && item.index === tool.index })[0]
+        tool.round = toolRound
+        if (previous) {
+          tool.expanded = previous.expanded
+          if (previous.status === 'executing' || previous.status === 'completed') {
+            tool.status = previous.status
+            tool.result = previous.result
+            tool.error = previous.error
+          }
+        }
+        return tool
+      })
+      msg.toolCalls = otherRounds.concat(currentRound)
+      renderCurrentMessage()
+    }
+
+    function updateToolStatus(toolCall, status, result) {
+      var tool = (msg.toolCalls || []).filter(function (item) {
+        return item.round === toolRound &&
+          (toolCall.id ? item.id === toolCall.id : item.index === toolCall.index)
+      })[0]
+      if (!tool) return
+      tool.status = status
+      if (result) {
+        tool.result = result.result
+        tool.error = !!result.error
+      }
+      renderCurrentMessage()
+    }
 
     /* 把工具执行结果作为一条 tool 消息再给模型，并继续流式（最多 3 轮，避免死循环） */
     async function continueWithTools(toolCalls) {
-      var toolMessages = []
-      toolCalls.forEach(function (tc) {
-        var content
-        if (tc.result !== undefined) {
-          content = JSON.stringify({ id: tc.id, name: tc.name, arguments: tc.arguments, result: tc.result })
-        } else {
-          content = JSON.stringify({ id: tc.id, name: tc.name, error: '工具未执行' })
-        }
-        toolMessages.push({ role: 'tool', tool_call_id: tc.id, name: tc.name, content: content })
-      })
-      // 在 UI 上显示工具调用摘要
-      var toolSummary = toolCalls.map(function (tc) { return '工具调用：' + tc.name + ' ' + (tc.arguments || '') }).join('\n')
-      if (toolSummary) {
-        var toolBlock = document.createElement('div')
-      toolBlock.className = 'tool-block'
-      toolBlock.innerHTML = svgIcon('puzzle', 'tool-icon') + ' ' + toolSummary
-      node.querySelector('.content').appendChild(toolBlock)
-        scrollToBottom()
-      }
+      toolRound++
       var result = await requestChat(
         buildMessages(c),
         function (delta) {
@@ -1706,17 +1825,12 @@
             if (tp) tp.remove()
           }
           msg.content += delta
-          var content = node.querySelector('.content')
-          var clean = sanitizeContent(msg.content)
-          var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
-          var contentHtml = renderMessageContent(clean, isThinking, c.id + ':' + msgIndex)
-          content.innerHTML = contentHtml
-          renderMath(content)
-          scrollToBottom()
+          renderCurrentMessage()
         },
         state.ctrl.signal,
         function (usage) { if (usage) msg.usage = usage },
-        tools
+        tools,
+        updateToolCalls
       )
       return result
     }
@@ -1735,8 +1849,9 @@
         // 先清洗，再检查思考状态：是否有 <thinking> 且尚未闭合
         var clean = sanitizeContent(msg.content)
         var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
-        var contentHtml = renderMessageContent(clean, isThinking, c.id + ':' + msgIndex)
+        var contentHtml = renderMessageContent(clean, isThinking, c.id + ':' + msgIndex) + renderToolCalls(msg.toolCalls)
         content.innerHTML = contentHtml
+        bindToolCallToggles(node, msg)
         // 渲染 KaTeX 数学公式
         renderMath(content)
         scrollToBottom()
@@ -1748,22 +1863,27 @@
           msg.usage = usage
         }
       },
-      tools
+      tools,
+      updateToolCalls
     )
       .then(async function (result) {
         // 处理工具调用（最多 3 轮）
-        var toolCalls = result.toolCalls || []
+        var toolCalls = tools ? (result.toolCalls || []) : []
         var rounds = 0
         while (toolCalls.length > 0 && rounds < 3) {
           rounds++
           var executed = []
           for (var i = 0; i < toolCalls.length; i++) {
             var tc = toolCalls[i]
+            updateToolStatus(tc, 'executing')
             try {
               var r = await runWorkbenchTool(tc)
               executed.push(r)
+              updateToolStatus(tc, 'completed', r)
             } catch (e) {
-              executed.push({ id: tc.id, name: tc.name, arguments: tc.arguments, result: '工具执行异常：' + (e && e.message ? e.message : String(e)) })
+              var failure = { id: tc.id, name: tc.name, arguments: tc.arguments, result: '工具执行异常：' + (e && e.message ? e.message : String(e)), error: true }
+              executed.push(failure)
+              updateToolStatus(tc, 'completed', failure)
             }
           }
           // 把执行结果写入消息历史
