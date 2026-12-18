@@ -160,9 +160,10 @@
    var doc = new DOMParser().parseFromString(String(html || ''), 'text/html')
    var maxResults = Math.max(0, Math.min(50, Math.floor(Number(limit) || 50)))
    var results = []
-   Array.prototype.forEach.call(doc.querySelectorAll('li.b_algo'), function (item) {
+   var cards = doc.querySelectorAll('li.b_algo, .b_algo, #b_results li, #b_results article, #b_results h2, #b_results h3')
+   Array.prototype.forEach.call(cards, function (item) {
      if (results.length >= maxResults) return
-     var link = item.querySelector('h2 a')
+     var link = item.matches('h2, h3') ? item.querySelector('a') : item.querySelector('h2 a, h3 a')
      var title = link && link.textContent.replace(/\s+/g, ' ').trim()
      var href = link && link.getAttribute('href')
      if (!title || !href) return
@@ -172,10 +173,20 @@
      } catch (e) {
        return
      }
-     var excerpt = item.querySelector('.b_caption p') || item.querySelector('.b_caption') || item.querySelector('p')
+     var card = item.closest('li, article, .b_algo, [class*="result"]') || item
+     var excerpt = card.querySelector('.b_caption p') ||
+       card.querySelector('[class*="snippet"]') ||
+       card.querySelector('.b_caption') ||
+       card.querySelector('p')
      var snippet = excerpt ? excerpt.textContent.replace(/\s+/g, ' ').trim() : ''
+     if (results.some(function (result) { return result.url === href })) return
      results.push({ title: title, url: href, snippet: snippet })
    })
+   if (!results.length) {
+     var pageText = (doc.body && doc.body.textContent || '').replace(/\s+/g, ' ').trim()
+     if (/there are no results|no results found|没有找到相关结果|未找到相关结果/i.test(pageText)) return []
+     throw new Error('Bing 返回页面中没有可识别的搜索结果，可能遇到验证/限流或页面结构已变化')
+   }
    return results
  }
 
@@ -208,6 +219,7 @@
        if (!res.ok) throw new Error("Bing 搜索失败：" + res.status)
        var html = await res.text()
        result = parseBingResults(html, count)
+       if (!result.length) result = 'Bing 没有找到匹配结果'
      }
 
    } catch (e) {
