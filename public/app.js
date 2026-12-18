@@ -2030,7 +2030,7 @@
     var msgIndex = c.messages.length - 1
     var node = renderStreamingShell()
     var typingShown = false
-    var tools = currentMode() === 'workbench' ? WORKBENCH_TOOLS : null
+    var tools = currentMode() === 'workbench' ? getWorkbenchTools() : null
     var toolRound = 0
 
     /** 合并流式事件：连续 thinking/text delta 合并成单个块，工具调用按轮次插入 */
