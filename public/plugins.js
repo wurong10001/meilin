@@ -149,6 +149,25 @@
             })
             if (window.MeilinHost && MeilinHost.refreshMessages) MeilinHost.refreshMessages()
           }
+        },
+        tools: {
+          /** 注册工具供模型调用（工作模式） */
+          register: function (toolDef) {
+            if (!toolDef || !toolDef.name) return false
+            var tools = Plugins._tools || (Plugins._tools = {})
+            if (tools[toolDef.name]) return false // 防止重复
+            tools[toolDef.name] = toolDef
+            if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools()
+            return true
+          },
+          /** 注销工具 */
+          unregister: function (name) {
+            var tools = Plugins._tools
+            if (tools && tools[name]) { delete tools[name]; if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools(); return true }
+            return false
+          },
+          /** 获取所有插件注册的工具 */
+          list: function () { return Plugins._tools ? Object.values(Plugins._tools) : [] }
         }
       }
     },

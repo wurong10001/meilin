@@ -65,98 +65,107 @@
    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
  }
  var NET_PROXY = '/api/net-proxy'
- /* 工作模式 AI 工具定义（工作模式下可被模型调用） */
- var WORKBENCH_TOOLS = [
-   {
-     type: "function",
-     function: {
-       name: "readFile",
-       description: "读取指定路径的文件内容",
-       parameters: {
-         type: "object",
-         properties: {
-           path: { type: "string", description: "文件路径" }
-         },
-         required: ["path"]
-       }
-     }
-   },
-   {
-     type: "function",
-     function: {
-       name: "writeFile",
-       description: "将内容写入文件（覆盖写入）",
-       parameters: {
-         type: "object",
-         properties: {
-           path: { type: "string", description: "文件路径" },
-           content: { type: "string", description: "文件内容" }
-         },
-         required: ["path", "content"]
-       }
-     }
-   },
-   {
-     type: "function",
-     function: {
-       name: "listFiles",
-       description: "列出指定目录下的文件和子目录",
-       parameters: {
-         type: "object",
-         properties: {
-           path: { type: "string", description: "目录路径，默认当前目录", default: "." }
-         },
-         required: []
-       }
-     }
-   },
-   {
-     type: "function",
-     function: {
-       name: "deletePath",
-       description: "删除文件或目录",
-       parameters: {
-         type: "object",
-         properties: {
-           path: { type: "string", description: "文件或目录路径" },
-           recursive: { type: "boolean", description: "是否递归删除目录" }
-         },
-         required: ["path"]
-       }
-     }
-   },
-   {
-     type: "function",
-     function: {
-       name: "mkdir",
-       description: "创建目录（支持多级嵌套）",
-       parameters: {
-         type: "object",
-         properties: {
-           path: { type: "string", description: "目录路径" }
-         },
-         required: ["path"]
-       }
-     }
-   },
-   {
-     type: "function",
-     function: {
-       name: "bing_search",
-       description: "使用 Bing 搜索网络内容，返回结构化结果",
-       parameters: {
-         type: "object",
-         properties: {
-           query: { type: "string", description: "搜索查询词" },
-           count: { type: "number", description: "返回结果数量，默认 10，最大 50" }
-         },
-         required: ["query"]
-       }
-     }
-   }
- ]
 
- function parseBingResults(html, limit) {
+  /** 获取工作模式工具列表（内置 + 插件注册） */
+  function getWorkbenchTools() {
+    var builtin = [
+      {
+        type: "function",
+        function: {
+          name: "readFile",
+          description: "读取指定路径的文件内容",
+          parameters: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "文件路径" }
+            },
+            required: ["path"]
+          }
+        }
+      },
+      {
+        type: "function",
+        function: {
+          name: "writeFile",
+          description: "将内容写入文件（覆盖写入）",
+          parameters: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "文件路径" },
+              content: { type: "string", description: "文件内容" }
+            },
+            required: ["path", "content"]
+          }
+        }
+      },
+      {
+        type: "function",
+        function: {
+          name: "listFiles",
+          description: "列出指定目录下的文件和子目录",
+          parameters: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "目录路径，默认当前目录", default: "." }
+            },
+            required: []
+          }
+        }
+      },
+      {
+        type: "function",
+        function: {
+          name: "deletePath",
+          description: "删除文件或目录",
+          parameters: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "文件或目录路径" },
+              recursive: { type: "boolean", description: "是否递归删除目录" }
+            },
+            required: ["path"]
+          }
+        }
+      },
+      {
+        type: "function",
+        function: {
+          name: "mkdir",
+          description: "创建目录（支持多级嵌套）",
+          parameters: {
+            type: "object",
+            properties: {
+              path: { type: "string", description: "目录路径" }
+            },
+            required: ["path"]
+          }
+        }
+      },
+      {
+        type: "function",
+        function: {
+          name: "bing_search",
+          description: "使用 Bing 搜索网络内容，返回结构化结果",
+          parameters: {
+            type: "object",
+            properties: {
+              query: { type: "string", description: "搜索查询词" },
+              count: { type: "number", description: "返回结果数量，默认 10，最大 50" }
+            },
+            required: ["query"]
+          }
+        }
+      }
+    ]
+    // 合并插件注册的工具
+    var pluginTools = (window.Plugins && Plugins.tools && Plugins.tools.list) ? Plugins.tools.list() : []
+    return builtin.concat(pluginTools)
+  }
+
+  /* 工作模式 AI 工具定义（工作模式下可被模型调用） */
+  var WORKBENCH_TOOLS = getWorkbenchTools()
+
+  function parseBingResults(html, limit) {
    var doc = new DOMParser().parseFromString(String(html || ''), 'text/html')
    var maxResults = Math.max(0, Math.min(50, Math.floor(Number(limit) || 50)))
    var results = []
@@ -220,12 +229,98 @@
        var html = await res.text()
        result = parseBingResults(html, count)
        if (!result.length) result = 'Bing 没有找到匹配结果'
+     } else if (name === 'web_search') {
+       var query = args.query
+       var count = Math.min(args.count || 10, 20)
+       var engine = args.engine || 'auto'
+       result = await webSearch(query, count, engine)
      }
 
    } catch (e) {
      result = '工具执行错误：' + (e && e.message ? e.message : String(e))
    }
    return { name: name, arguments: toolCall.arguments, result: result, id: toolCall.id }
+ }
+
+ /** 多引擎网页搜索（自动故障转移） */
+ async function webSearch(query, count, engine) {
+   var engines = []
+   if (engine === 'auto' || engine === 'duckduckgo') {
+     engines.push({ name: 'duckduckgo', fn: searchDuckDuckGo })
+   }
+   if (engine === 'auto' || engine === 'bing') {
+     engines.push({ name: 'bing', fn: searchBing })
+   }
+   if (engine === 'auto' || engine === 'brave') {
+     engines.push({ name: 'brave', fn: searchBrave })
+   }
+
+   var lastError = null
+   for (var i = 0; i < engines.length; i++) {
+     try {
+       var res = await engines[i].fn(query, count)
+       if (res && res.length) {
+         return res
+       }
+     } catch (e) {
+       lastError = e
+       continue // 尝试下一个引擎
+     }
+   }
+   throw lastError || new Error('所有搜索引擎均失败')
+ }
+
+ /** DuckDuckGo HTML 搜索（免费、无需 Key） */
+ async function searchDuckDuckGo(query, count) {
+   var url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query)
+   var res = await fetch(NET_PROXY + "/" + url, { headers: { "Accept": "text/html" } })
+   if (!res.ok) throw new Error("DuckDuckGo 搜索失败：" + res.status)
+   var html = await res.text()
+   return parseDuckDuckGoResults(html, count)
+ }
+
+ /** 解析 DuckDuckGo HTML 结果 */
+ function parseDuckDuckGoResults(html, limit) {
+   var doc = new DOMParser().parseFromString(String(html || ''), 'text/html')
+   var maxResults = Math.max(0, Math.min(20, Math.floor(Number(limit) || 10)))
+   var results = []
+   var links = doc.querySelectorAll('.result__snippet, .result__url, .result__title a, a.result__snippet')
+   // DuckDuckGo HTML 结构：result 类
+   var items = doc.querySelectorAll('.result, .links_main, .web-result')
+   Array.prototype.forEach.call(items, function (item) {
+     if (results.length >= maxResults) return
+     var titleEl = item.querySelector('.result__title a, .result__snippet, h2 a, .snippet')
+     var linkEl = item.querySelector('.result__title a, .result__url a, a[href^="http"]')
+     var snippetEl = item.querySelector('.result__snippet, .snippet, .result__summary')
+     var title = titleEl ? titleEl.textContent.replace(/\s+/g, ' ').trim() : ''
+     var href = linkEl ? linkEl.getAttribute('href') : ''
+     var snippet = snippetEl ? snippetEl.textContent.replace(/\s+/g, ' ').trim() : ''
+     if (!title || !href) return
+     try {
+       href = new URL(href, location.href).href
+       if (!/^https?:$/.test(new URL(href).protocol)) return
+     } catch (e) { return }
+     if (results.some(function (r) { return r.url === href })) return
+     results.push({ title: title, url: href, snippet: snippet })
+   })
+   return results
+ }
+
+ /** Bing 搜索（复用现有逻辑） */
+ async function searchBing(query, count) {
+   var res = await fetch(NET_PROXY + "/https://www.bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count, {
+     headers: { "Accept": "text/html" }
+   })
+   if (!res.ok) throw new Error("Bing 搜索失败：" + res.status)
+   var html = await res.text()
+   return parseBingResults(html, count)
+ }
+
+ /** Brave Search API（需 Key，可选） */
+ async function searchBrave(query, count) {
+   // 如果有 Brave API Key 可在这里实现
+   // 目前返回空数组让故障转移继续
+   return []
  }
 
  function svgIcon(name, className) {
