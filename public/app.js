@@ -155,6 +155,22 @@
             required: ["query"]
           }
         }
+      },
+      {
+        type: "function",
+        function: {
+          name: "browser_search",
+          description: "使用用户浏览器环境搜索（复用指纹、Cookie、登录态），通过 Edge WebMCP 直接在用户浏览器中搜索",
+          parameters: {
+            type: "object",
+            properties: {
+              query: { type: "string", description: "搜索查询词" },
+              count: { type: "number", description: "返回结果数量，默认 10，最大 20" },
+              engine: { type: "string", description: "搜索引擎：duckduckgo、bing、google", enum: ["duckduckgo", "bing", "google"] }
+            },
+            required: ["query"]
+          }
+        }
       }
     ]
     // 合并插件注册的工具
@@ -229,12 +245,33 @@
        var html = await res.text()
        result = parseBingResults(html, count)
        if (!result.length) result = 'Bing 没有找到匹配结果'
-     } else if (name === 'web_search') {
-       var query = args.query
-       var count = Math.min(args.count || 10, 20)
-       var engine = args.engine || 'auto'
-       result = await webSearch(query, count, engine)
-     }
+           } else if (name === 'web_search') {
+        var query = args.query
+        var count = Math.min(args.count || 10, 20)
+        var engine = args.engine || 'auto'
+        result = await webSearch(query, count, engine)
+      } else if (name === 'browser_search') {
+        var query = args.query
+        var count = Math.min(args.count || 10, 20)
+        var engine = args.engine || 'duckduckgo'
+        // 优先使用 Edge WebMCP（用户浏览器环境：指纹、Cookie、登录态）
+        if (window.EdgeSearch && window.EdgeSearch.search) {
+          try {
+            var edgeResult = await window.EdgeSearch.search(query, { count: count, engine: engine })
+            if (edgeResult && edgeResult.results && edgeResult.results.length) {
+              result = edgeResult.results
+            } else if (edgeResult && edgeResult.fallback) {
+              throw new Error('EdgeSearch fallback')
+            }
+          } catch (e) {
+            // 回退到直连搜索
+          }
+        }
+        // 回退：直连搜索引擎
+        if (!result) {
+          result = await webSearch(query, count, engine)
+        }
+      }
 
    } catch (e) {
      result = '工具执行错误：' + (e && e.message ? e.message : String(e))
