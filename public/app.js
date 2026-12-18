@@ -2376,18 +2376,18 @@
     // 流式期间每个 delta 都会重建思考块，逐块绑定 onclick 会失效
     messagesEl.addEventListener('click', function (e) {
       var btn = e.target.closest && e.target.closest('.thinking-toggle-btn')
-      if (btn && btn.closest('.thinking-block')) {
+      if (btn && btn.closest('.thinking-block') && !btn.closest('.tool-call-block')) {
         e.stopPropagation()
         window.toggleThinking(btn)
         return
       }
       var header = e.target.closest && e.target.closest('.thinking-header')
-      if (header && header.closest('.thinking-block')) window.toggleThinking(header)
+      if (header && header.closest('.thinking-block') && !header.closest('.tool-call-block')) window.toggleThinking(header)
     })
     messagesEl.addEventListener('keydown', function (e) {
       if (e.key !== 'Enter' && e.key !== ' ') return
       var header = e.target.closest && e.target.closest('.thinking-header')
-      if (!header || !header.closest('.thinking-block')) return
+      if (!header || !header.closest('.thinking-block') || header.closest('.tool-call-block')) return
       e.preventDefault()
       window.toggleThinking(header)
     })
