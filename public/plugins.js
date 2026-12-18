@@ -29,6 +29,34 @@
     count: function () { return lsGet().length },
     enabledCount: function () { return lsGet().filter(function (p) { return p.enabled }).length },
 
+    /** 插件注册的工具（供模型调用） */
+    tools: {
+      register: function (toolDef, pluginId) {
+        var name = toolDef && toolDef.function && toolDef.function.name
+        if (!name) return false
+        var tools = Plugins._tools || (Plugins._tools = {})
+        if (tools[name]) return false // 防止重复
+        if (pluginId) toolDef.__pluginId = pluginId
+        tools[name] = toolDef
+        if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools()
+        return true
+      },
+      unregister: function (name) {
+        var tools = Plugins._tools
+        if (tools && tools[name]) { delete tools[name]; if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools(); return true }
+        return false
+      },
+      list: function () {
+        var tools = Plugins._tools || {}
+        return Object.keys(tools).map(function (name) {
+          var t = tools[name]
+          var copy = {}
+          Object.keys(t).forEach(function (k) { if (k !== '__pluginId') copy[k] = t[k] })
+          return copy
+        })
+      }
+    },
+
     /** 安装插件源码；返回 {ok, id|error} */
     install: function (code, meta) {
       code = String(code || '')
@@ -105,9 +133,14 @@
       })
       composerButtons = composerButtons.filter(function (b) { return b.pluginId !== id })
       messageActions = messageActions.filter(function (a) { return a.pluginId !== id })
+      if (Plugins._tools) {
+        Object.keys(Plugins._tools).forEach(function (name) {
+          if (Plugins._tools[name].__pluginId === id) delete Plugins._tools[name]
+        })
+      }
     },
     _detachAll: function () {
-      hooks = {}; composerButtons = []; messageActions = []
+      hooks = {}; composerButtons = []; messageActions = []; Plugins._tools = {}
     },
 
     _api: function (pluginId) {
@@ -152,22 +185,11 @@
         },
         tools: {
           /** 注册工具供模型调用（工作模式） */
-          register: function (toolDef) {
-            if (!toolDef || !toolDef.name) return false
-            var tools = Plugins._tools || (Plugins._tools = {})
-            if (tools[toolDef.name]) return false // 防止重复
-            tools[toolDef.name] = toolDef
-            if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools()
-            return true
-          },
+          register: function (toolDef) { return Plugins.tools.register(toolDef, pluginId) },
           /** 注销工具 */
-          unregister: function (name) {
-            var tools = Plugins._tools
-            if (tools && tools[name]) { delete tools[name]; if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools(); return true }
-            return false
-          },
+          unregister: function (name) { return Plugins.tools.unregister(name) },
           /** 获取所有插件注册的工具 */
-          list: function () { return Plugins._tools ? Object.values(Plugins._tools) : [] }
+          list: function () { return Plugins.tools.list() }
         }
       }
     },
