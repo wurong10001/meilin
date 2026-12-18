@@ -25,6 +25,27 @@
  */
 
 const DEFAULT_BASE = 'https://api.deepseek.com/v1'
+const NIM_BASE = 'https://integrate.api.nvidia.com/v1'
+
+/** NVIDIA NIM 渠道的固定模型列表（不自动调用 /api/models 获取）
+ *  这些是排队模型：429 = 排队中；仅 NIM 渠道可用。 */
+const NIM_MODELS = [
+  'moonshotai/kimi-k3.1-pro',
+  'qwen/qwen4-35b-a3b',
+  'nvidia/nemotron-3-ultra-550b-a55b',
+  'nvidia/nemotron-3.5-lightning-30b-a3b',
+  'nvidia/nemotron-3.5-bolt-e4b',
+  'minimaxai/minimax-m3.1-flash',
+  'z-ai/glm-5.3-flash',
+  'stepfun-ai/step-5-preview',
+  'thinkingmachines/inkling-2-mini',
+  'thinkingmachines/inkling-2-small',
+  'bigcode/starcoder2-15b',
+  'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
+  'nvidia/nemotron-3.5-super-vl-120b-a12b',
+  'google/gemma-3-12b-it',
+  'google/gemma-3-4b-it'
+]
 
 function json(status, obj) {
   return new Response(JSON.stringify(obj), {
@@ -39,7 +60,10 @@ function getConfig(env) {
   return {
     apiBase: (env.URL || DEFAULT_BASE).replace(/\/+$/, ''),
     apiKey: env.KEY || '',
-    model: env.MODEL || 'deepseek-chat'
+    model: env.MODEL || 'deepseek-chat',
+    // NVIDIA NIM 渠道：读取 .env / 环境变量里的 nim-key（也兼容 NIM_KEY）
+    nimBase: NIM_BASE,
+    nimKey: env['nim-key'] || env.NIM_KEY || env.nim_key || ''
   }
 }
 
@@ -55,7 +79,7 @@ function isSameOrigin(request) {
 }
 
 async function apiChat(request, cfg) {
-  if (!cfg.apiKey) {
+  if (!cfg.apiKey && !cfg.nimKey) {
     return json(500, {
       error: { message: '服务器还没配置 KEY：Cloudflare → Worker → 设置 → 变量和机密 → 添加 URL 和 KEY。' }
     })
@@ -72,31 +96,44 @@ async function apiChat(request, cfg) {
   if (!messages.length) {
     return json(400, { error: { message: 'messages 不能为空' } })
   }
+  // 渠道判定：显式 channel='nim'，或模型命中 NIM 固定列表
+  const isNim = payload?.channel === 'nim' || NIM_MODELS.includes(payload?.model)
+  if (isNim && !cfg.nimKey) {
+    return json(500, { error: { message: '服务器还没配置 NIM KEY：请在 .env 或 Worker 变量里添加 nim-key。' } })
+  }
+  if (!isNim && !cfg.apiKey) {
+    return json(500, { error: { message: '服务器还没配置 KEY：Cloudflare → Worker → 设置 → 变量和机密 → 添加 URL 和 KEY。' } })
+  }
 
   const body = {
-    model: payload.model || cfg.model,
+    model: payload.model || (isNim ? NIM_MODELS[0] : cfg.model),
     messages,
     temperature: typeof payload.temperature === 'number' ? payload.temperature : 0.7,
     stream: true
   }
   if (payload.max_tokens) body.max_tokens = payload.max_tokens
   // 思考强度透传（前端与上游字段名一致；无效值不传，避免严格校验的上游报 400）
-  const EFFORTS = ['off', 'low', 'medium', 'high']
-  if (EFFORTS.includes(payload.thinking_effort)) body.thinking_effort = payload.thinking_effort
+  // NIM 渠道上游不认这个自定义字段，跳过
+  if (!isNim) {
+    const EFFORTS = ['off', 'low', 'medium', 'high']
+    if (EFFORTS.includes(payload.thinking_effort)) body.thinking_effort = payload.thinking_effort
+  }
   // 工具调用透传（工作模式需要）：透传 tools 和 tool_choice
   if (Array.isArray(payload.tools) && payload.tools.length) {
     body.tools = payload.tools
     if (payload.tool_choice) body.tool_choice = payload.tool_choice
   }
 
+  const base = isNim ? cfg.nimBase : cfg.apiBase
+  const key = isNim ? cfg.nimKey : cfg.apiKey
   let upstream
   try {
     // CF 代理转发到第三方 AI 域名
-    upstream = await fetch(`${cfg.apiBase}/chat/completions`, {
+    upstream = await fetch(`${base}/chat/completions`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${cfg.apiKey}`
+        Authorization: `Bearer ${key}`
       },
       body: JSON.stringify(body)
     })
@@ -106,6 +143,9 @@ async function apiChat(request, cfg) {
 
   if (!upstream.ok || !upstream.body) {
     const text = await upstream.text().catch(() => '')
+    if (upstream.status === 429) {
+      return json(429, { error: { message: '模型排队中（429），请稍后重试' + (text ? '：' + text.slice(0, 200) : '') } })
+    }
     return json(upstream.status || 502, {
       error: { message: `上游接口返回 ${upstream.status}：${text.slice(0, 300)}` }
     })
@@ -144,9 +184,14 @@ async function apiModels(cfg) {
   })
 }
 
-/** 只回传非敏感信息：模型名 + 是否已配好服务端 Key */
+/** 只回传非敏感信息：模型名 + 是否已配好服务端 Key + NIM 固定模型列表 */
 function apiConfig(cfg) {
-  return json(200, { model: cfg.model, hasKey: !!cfg.apiKey })
+  return json(200, {
+    model: cfg.model,
+    hasKey: !!cfg.apiKey,
+    nimHasKey: !!cfg.nimKey,
+    nimModels: NIM_MODELS
+  })
 }
 
 const DEFAULT_GIT_HOSTS = 'github.com,gitee.com,gitlab.com,codeberg.org'
@@ -303,11 +348,42 @@ if (typeof process !== 'undefined' && process.versions?.node && !globalThis.CF_W
     '.ico': 'image/x-icon'
   }
 
+  /* 读取本地 .env / .dev.vars（支持带连字符的变量名，如 nim-key） */
+  function readEnvFile(file) {
+    const out = {}
+    try {
+      const src = fs.readFileSync(file, 'utf8')
+      for (const raw of src.split(/\r?\n/)) {
+        const line = raw.trim()
+        if (!line || line.startsWith('#')) continue
+        const eq = line.indexOf('=')
+        if (eq <= 0) continue
+        const key = line.slice(0, eq).trim()
+        let val = line.slice(eq + 1).trim()
+        if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+          val = val.slice(1, -1)
+        }
+        if (key) out[key] = val
+      }
+    } catch {}
+    return out
+  }
+  const dotEnv = Object.assign(
+    {},
+    readEnvFile(path.join(__dirname, '.dev.vars')),
+    readEnvFile(path.join(__dirname, '.env'))
+  )
+  const pickEnv = (name) => {
+    if (process.env[name] !== undefined && process.env[name] !== '') return process.env[name]
+    return dotEnv[name] !== undefined ? dotEnv[name] : undefined
+  }
+
   const env = {
-    URL: process.env.URL,
-    KEY: process.env.KEY,
-    MODEL: process.env.MODEL,
-    GIT_HOSTS: process.env.GIT_HOSTS || (DEFAULT_GIT_HOSTS + ',localhost,127.0.0.1')
+    URL: pickEnv('URL'),
+    KEY: pickEnv('KEY'),
+    MODEL: pickEnv('MODEL'),
+    'nim-key': pickEnv('nim-key') || pickEnv('NIM_KEY') || pickEnv('nim_key'),
+    GIT_HOSTS: pickEnv('GIT_HOSTS') || (DEFAULT_GIT_HOSTS + ',localhost,127.0.0.1')
   }
   const cfg = getConfig(env)
   const PORT = parseInt(process.env.PORT || '3000', 10)
@@ -346,5 +422,6 @@ if (typeof process !== 'undefined' && process.versions?.node && !globalThis.CF_W
       console.log('meilin 本地服务：http://localhost:' + PORT)
       console.log('  上游：' + cfg.apiBase + '/chat/completions')
       console.log('  KEY ：' + (cfg.apiKey ? '已配置（' + cfg.apiKey.slice(0, 4) + '…）' : '未配置（用 URL=... KEY=... 启动）'))
+      console.log('  NIM ：' + cfg.nimBase + '/chat/completions（' + (cfg.nimKey ? '已配置 nim-key' : '未配置 nim-key') + '）')
     })
 }

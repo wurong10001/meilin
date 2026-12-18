@@ -42,7 +42,7 @@
     streaming: false,
     ctrl: null,
     sendQueue: [],   // 等待发送的消息队列
-    serverConfig: { model: '', hasKey: false }
+    serverConfig: { model: '', hasKey: false, nimHasKey: false, nimModels: [] }
   }
 
   var $ = function (id) { return document.getElementById(id) }
@@ -1341,6 +1341,16 @@
       html += '</optgroup>'
     }
 
+    // 分组 1.5：NVIDIA NIM（服务端固定模型列表，不走 /api/models 自动获取）
+    var nimList = (state.serverConfig && state.serverConfig.nimHasKey && state.serverConfig.nimModels) ? state.serverConfig.nimModels : []
+    if (nimList.length) {
+      html += '<optgroup label="NVIDIA NIM">'
+      nimList.forEach(function (m) {
+        html += '<option value="nim:' + esc(m) + '"' + (cur === 'nim:' + m ? ' selected' : '') + '>' + esc(m) + '</option>'
+      })
+      html += '</optgroup>'
+    }
+
     // 分组 2+：用户添加的提供商
     state.providers.forEach(function (p) {
       if (!p.models || !p.models.length) return
@@ -1359,6 +1369,8 @@
       // 当前选中模型已不存在，优先回落到免费模型，否则回落到第一个自定义提供商
       if (freeList.length) {
         state.active = { type: 'server', model: freeList[0] }
+      } else if (nimList.length) {
+        state.active = { type: 'nim', model: nimList[0] }
       } else {
         var firstProvider = null
         for (var pi = 0; pi < state.providers.length; pi++) {
@@ -1383,14 +1395,15 @@
 
   function modelValue(a) {
     if (!a) return ''
+    if (a.type === 'nim') return 'nim:' + (a.model || '')
     return a.type === 'server' ? 'server:' + (a.model || '') : (a.pid || '') + ':' + (a.model || '')
   }
 
   /** 获取当前选中模型支持的 thinking_effort 等级列表 */
   function getModelThinkingEffort(active) {
     if (!active) return ['off', 'low', 'medium', 'high']
-    if (active.type === 'server') {
-      // 服务端模型：默认全部支持
+    if (active.type === 'server' || active.type === 'nim') {
+      // 服务端模型：默认全部支持（NIM 渠道自定义 thinking_effort 不会转发给上游）
       return ['off', 'low', 'medium', 'high']
     }
     var p = state.providers.filter(function (x) { return x.id === active.pid })[0]
@@ -1552,6 +1565,9 @@
       if (d.hasKey) {
         badge.textContent = '免费可用'
         badge.classList.add('ok')
+      } else if (d.nimHasKey) {
+        badge.textContent = 'NIM 可用'
+        badge.classList.add('ok')
       } else {
         badge.textContent = '服务器未配 Key'
         badge.classList.remove('ok')
@@ -1599,6 +1615,7 @@
       thinking_effort: thinkingEffort,
       stream: true
     }
+    if (a && a.type === 'nim') bodyObj.channel = 'nim'
     if (tools && tools.length) {
       bodyObj.tools = tools
       bodyObj.tool_choice = 'required'
@@ -2655,7 +2672,9 @@
 
     $('model-select').onchange = function () {
       var v = $('model-select').value
-      if (v.indexOf('server:') === 0) {
+      if (v.indexOf('nim:') === 0) {
+        state.active = { type: 'nim', model: v.slice(4) }
+      } else if (v.indexOf('server:') === 0) {
         state.active = { type: 'server', model: v.slice(7) }
       } else {
         var i = v.indexOf(':')
