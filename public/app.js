@@ -1042,9 +1042,10 @@
       var isAssistant = m.role === 'assistant'
       var clean = sanitizeContent(m.content)
       // 助手消息处理思考链；所有消息的文本都经过安全 Markdown 渲染。
+      // 正确顺序：工具调用在前（模型思考后决定调用），然后是思考链+正文
       var contentHtml = m.role === 'user'
         ? MD.render(clean)
-        : renderMessageContent(clean, false, c.id + ':' + i) + renderToolCalls(m.toolCalls)
+        : renderToolCalls(m.toolCalls) + renderMessageContent(clean, false, c.id + ':' + i)
       if (m.error) {
         contentHtml = '<div class="message-error-content"><span class="message-error-icon" title="请求失败">' +
           svgIcon('warning') + '</span><div>' + contentHtml + '</div></div>'
@@ -1826,7 +1827,8 @@
       var content = node.querySelector('.content')
       var clean = sanitizeContent(msg.content)
       var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
-      content.innerHTML = renderMessageContent(clean, isThinking, c.id + ':' + msgIndex) + renderToolCalls(msg.toolCalls)
+      // 正确顺序：工具调用在前，然后是思考链+正文
+      content.innerHTML = renderToolCalls(msg.toolCalls) + renderMessageContent(clean, isThinking, c.id + ':' + msgIndex)
       bindToolCallToggles(node, msg)
       renderMath(content)
       scrollToBottom()
@@ -1909,7 +1911,8 @@
         // 先清洗，再检查思考状态：是否有 <thinking> 且尚未闭合
         var clean = sanitizeContent(msg.content)
         var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
-        var contentHtml = renderMessageContent(clean, isThinking, c.id + ':' + msgIndex) + renderToolCalls(msg.toolCalls)
+        // 正确顺序：工具调用在前，然后是思考链+正文
+        var contentHtml = renderToolCalls(msg.toolCalls) + renderMessageContent(clean, isThinking, c.id + ':' + msgIndex)
         content.innerHTML = contentHtml
         bindToolCallToggles(node, msg)
         // 渲染 KaTeX 数学公式
