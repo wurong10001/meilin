@@ -1042,7 +1042,13 @@
     if (!root || !msg) return
     root.querySelectorAll('.tool-call-block').forEach(function (block) {
       var index = parseInt(block.getAttribute('data-tool-index'), 10)
+      var roundAttr = block.getAttribute('data-tool-round')
+      var round = (roundAttr === null || roundAttr === '') ? null : parseInt(roundAttr, 10)
       var tool = msg.toolCalls && msg.toolCalls[index]
+      if (round !== null) {
+        var byRound = (msg.toolCalls || []).filter(function (t) { return t.round === round && t.index === index })[0]
+        if (byRound) tool = byRound
+      }
       var header = block.querySelector('.tool-call-header')
       if (!tool || !header) return
       function toggle() {
@@ -1062,22 +1068,55 @@
     })
   }
 
-  /** 基于事件日志按时序渲染：thinking → tool_call → thinking → tool_call ... */
+  /** 基于事件日志按时序渲染：thinking → tool_call → thinking → tool_call ...
+   *  连续的 thinking 片段（流式 delta 或旧版本逐块记录）合并成一个思考块，
+   *  正文 text 事件用 Markdown 渲染；旧消息没有 text 事件时从 msg.content 兜底提取正文。 */
   function renderEventLog(eventLog, msg, keyBase, isThinking) {
     if (!eventLog || !eventLog.length) {
       // 回退：无事件日志时使用旧方式（工具调用组 + 思考链）
-      var clean = sanitizeContent(msg.content)
-      return renderToolCalls(msg.toolCalls) + renderMessageContent(clean, isThinking, keyBase)
+      var clean0 = sanitizeContent(msg.content)
+      return renderToolCalls(msg.toolCalls) + renderMessageContent(clean0, isThinking, keyBase)
     }
     var out = ''
-    eventLog.forEach(function (e) {
+    var thinkBuf = null
+    var hasTextEvent = false
+    function flushThink() {
+      if (!thinkBuf) return
+      // 只有流式进行中（isThinking）才显示「思考中」；历史消息一律按已完成渲染
+      out += renderThinkingBlock(thinkBuf.text, !!thinkBuf.live && !!isThinking, (keyBase || 'm') + ':th:' + thinkBuf.idx)
+      thinkBuf = null
+    }
+    eventLog.forEach(function (e, i) {
       if (e.kind === 'thinking') {
-        out += renderThinkingBlock(e.text, e.live, (keyBase || 'm') + ':th:' + e.idx)
+        if (!thinkBuf) {
+          thinkBuf = { text: e.text || '', live: !!e.live, idx: e.idx != null ? e.idx : i }
+        } else {
+          thinkBuf.text += (e.text || '')
+          thinkBuf.live = thinkBuf.live || !!e.live
+        }
+      } else if (e.kind === 'text') {
+        hasTextEvent = true
+        flushThink()
+        out += MD.render(e.text || '')
       } else if (e.kind === 'tool_call') {
-        var tool = msg.toolCalls && msg.toolCalls[e.index]
+        flushThink()
+        var tool = null
+        var list = msg.toolCalls || []
+        if (e.round != null) {
+          tool = list.filter(function (t) { return t.round === e.round && t.index === e.index })[0]
+        }
+        if (!tool) tool = list[e.index]
         if (tool) out += renderToolCallSingle(tool, e.index, keyBase + ':tc:' + e.index)
       }
     })
+    flushThink()
+    // 旧消息兼容：没有 text 事件时，从原始内容里取非思考段正文补在末尾
+    if (!hasTextEvent) {
+      var clean = sanitizeContent(msg.content || '')
+      splitThinking(clean).forEach(function (s) {
+        if (s.kind === 'text') out += MD.render(s.text)
+      })
+    }
     return out
   }
 
@@ -1094,7 +1133,7 @@
     var stateClass = tool.status === 'completed' ? ' tool-call-completed'
       : tool.status === 'requested' ? ' tool-call-requested'
         : tool.status === 'executing' ? ' tool-call-executing' : ' tool-call-running'
-    return '<section class="thinking-block tool-call-block' + stateClass + '" data-tool-index="' + index + '">' +
+    return '<section class="thinking-block tool-call-block' + stateClass + '" data-tool-index="' + index + '" data-tool-round="' + (tool.round != null ? tool.round : '') + '">' +
       '<div class="thinking-header tool-call-header" role="button" tabindex="0" aria-expanded="' + (tool.expanded ? 'true' : 'false') + '">' +
       '<span class="tool-call-status">' + esc(status) + '</span>' +
       '<span class="tool-call-name">' + esc(title) + '</span>' +
@@ -1840,7 +1879,6 @@
       var full = ''
       var toolCalls = {} // index -> {id, name, arguments}
       var phase = 'answer' // 'think' | 'answer'：把独立推理字段归一成 <thinking> 包裹的正文
-      var thinkingEventIdx = 0
 
       function push(text) {
         if (!text) return
@@ -1859,9 +1897,14 @@
           push('\n</thinking>\n\n')
         }
       }
-      function recordThinking(text, isLive) {
-        if (onEventLog) {
-          onEventLog({ kind: 'thinking', text: text, live: isLive, idx: thinkingEventIdx++ })
+      function recordThinking(text) {
+        if (onEventLog && text) {
+          onEventLog({ kind: 'thinking', text: text })
+        }
+      }
+      function recordText(text) {
+        if (onEventLog && text) {
+          onEventLog({ kind: 'text', text: text })
         }
       }
       function recordToolCall(index) {
@@ -1874,6 +1917,7 @@
         return reader.read().then(function (r) {
           if (r.done) {
             closeThink()
+            if (onEventLog) onEventLog({ kind: 'done' })
             return { full: full, toolCalls: Object.values(toolCalls) }
           }
           buf += dec.decode(r.value, { stream: true })
@@ -1924,11 +1968,12 @@
                 var think = pickReasoning(delta)
                 if (think) {
                   openThink()
-                  recordThinking(think, true)
+                  recordThinking(think)
                   push(think)
                 }
                 if (delta.content) {
                   closeThink()
+                  recordText(delta.content)
                   push(delta.content)
                 }
               } catch (e) {}
@@ -1988,10 +2033,42 @@
     var tools = currentMode() === 'workbench' ? WORKBENCH_TOOLS : null
     var toolRound = 0
 
+    /** 合并流式事件：连续 thinking/text delta 合并成单个块，工具调用按轮次插入 */
+    function handleEvent(e) {
+      if (!e) return
+      if (e.kind === 'done') {
+        var lastDone = msg.eventLog[msg.eventLog.length - 1]
+        if (lastDone && lastDone.kind === 'thinking') lastDone.live = false
+        renderCurrentMessage()
+        return
+      }
+      if (e.kind === 'thinking') {
+        var lastTh = msg.eventLog[msg.eventLog.length - 1]
+        if (lastTh && lastTh.kind === 'thinking') {
+          lastTh.text += (e.text || '')
+          lastTh.live = true
+        } else {
+          msg.eventLog.push({ kind: 'thinking', text: e.text || '', live: true, idx: (msg._thSeq = (msg._thSeq || 0) + 1) })
+        }
+      } else if (e.kind === 'text') {
+        var lastT = msg.eventLog[msg.eventLog.length - 1]
+        if (lastT && lastT.kind === 'thinking') lastT.live = false
+        if (lastT && lastT.kind === 'text') lastT.text += (e.text || '')
+        else msg.eventLog.push({ kind: 'text', text: e.text || '' })
+      } else if (e.kind === 'tool_call') {
+        var lastTc = msg.eventLog[msg.eventLog.length - 1]
+        if (lastTc && lastTc.kind === 'thinking') lastTc.live = false
+        msg.eventLog.push({ kind: 'tool_call', index: e.index, round: toolRound, timestamp: e.timestamp || Date.now() })
+      }
+      renderCurrentMessage()
+    }
+
     function renderCurrentMessage() {
       var content = node.querySelector('.content')
       var clean = sanitizeContent(msg.content)
-      var isThinking = clean.includes('<thinking>') && !clean.includes('</thinking>')
+      // 多轮工具调用时可能前面已有闭合的思考段，判断当前最后一个思考段是否仍未闭合
+      var segs = splitThinking(clean)
+      var isThinking = segs.length > 0 && segs[segs.length - 1].kind === 'think' && segs[segs.length - 1].open
       // 基于事件日志按时序渲染：thinking → tool_call → thinking → tool_call ...
       content.innerHTML = renderEventLog(msg.eventLog, msg, c.id + ':' + msgIndex, isThinking)
       bindToolCallToggles(node, msg)
@@ -2058,7 +2135,7 @@
         function (usage) { if (usage) msg.usage = usage },
         tools,
         updateToolCalls,
-        function (e) { if (e.kind === 'tool_call') e.round = toolRound; msg.eventLog.push(e); renderCurrentMessage() }
+        handleEvent
       )
       return result
     }
@@ -2084,7 +2161,7 @@
       },
       tools,
       updateToolCalls,
-      function (e) { if (e.kind === 'tool_call') e.round = toolRound; msg.eventLog.push(e); renderCurrentMessage() }
+      handleEvent
     )
       .then(async function (result) {
         // 处理工具调用（最多 3 轮）
@@ -2133,6 +2210,10 @@
         state.streaming = false
         state.ctrl = null
         setBusy(false)
+        // 流式结束后所有思考块都不再是「思考中」
+        if (msg.eventLog) {
+          msg.eventLog.forEach(function (ev) { if (ev.kind === 'thinking') ev.live = false })
+        }
         saveAll()
         renderMessages()
         // 资料库：自动收集回复里的代码块（可在设置关闭）
