@@ -253,23 +253,26 @@
       } else if (name === 'browser_search') {
         var query = args.query
         var count = Math.min(args.count || 10, 20)
-        var engine = args.engine || 'duckduckgo'
-        // 优先使用 Edge WebMCP（用户浏览器环境：指纹、Cookie、登录态）
-        if (window.EdgeSearch && window.EdgeSearch.search) {
-          try {
-            var edgeResult = await window.EdgeSearch.search(query, { count: count, engine: engine })
-            if (edgeResult && edgeResult.results && edgeResult.results.length) {
-              result = edgeResult.results
-            } else if (edgeResult && edgeResult.fallback) {
-              throw new Error('EdgeSearch fallback')
+        // 使用统一的 /api/search 端点（Worker 端引擎链：Firecrawl → Keenable → Local）
+        try {
+          var res = await fetch('/api/search', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ query: query, count: count })
+          })
+          if (res.ok) {
+            var data = await res.json()
+            if (data.results && data.results.length) {
+              result = data.results
+            } else {
+              throw new Error('搜索无结果')
             }
-          } catch (e) {
-            // 回退到直连搜索
+          } else {
+            throw new Error('搜索请求失败：' + res.status)
           }
-        }
-        // 回退：直连搜索引擎
-        if (!result) {
-          result = await webSearch(query, count, engine)
+        } catch (e) {
+          // 回退到直连搜索引擎
+          result = await webSearch(query, count, 'auto')
         }
       }
 

@@ -317,6 +317,112 @@ async function apiNetProxy(request, env) {
   return new Response(upstream.body, { status: upstream.status, headers: outHeaders })
 }
 
+/** 统一搜索 API（Worker 端：Firecrawl keyless → Keenable → 本地兜底） */
+async function apiSearch(request, env) {
+  if (!isSameOrigin(request)) return json(403, { error: { message: '禁止跨站调用' } })
+  let payload
+  try {
+    payload = await request.json()
+  } catch {
+    return json(400, { error: { message: '请求体不是合法 JSON' } })
+  }
+  const query = (payload?.query || '').trim()
+  const count = Math.max(1, Math.min(20, parseInt(payload?.count, 10) || 10))
+  if (!query) return json(400, { error: { message: '搜索词不能为空' } })
+
+  // 内存级冷却（生产环境建议绑定 KV：SEARCH_KV）
+  const cooldown = {}
+
+  function isCooledDown(key) {
+    const until = cooldown[key]
+    return !until || Date.now() >= until
+  }
+  function setCooldown(key, seconds) {
+    cooldown[key] = Date.now() + seconds * 1000
+  }
+
+  async function searchFirecrawl(query, count) {
+    const r = await fetch('https://api.firecrawl.dev/v2/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query, limit: count, sources: ['web'], timeout: 25000 })
+    })
+    if (!r.ok) { const t = await r.text(); throw new Error('Firecrawl ' + r.status + ': ' + t.slice(0, 200)) }
+    const data = await r.json()
+    if (!data?.success) throw new Error('Firecrawl error: ' + (data?.error || 'unknown'))
+    return (data.data?.web || []).map(r => ({
+      title: r.title, url: r.url, snippet: r.description, source: new URL(r.url).hostname, engine: 'firecrawl'
+    })).filter(x => x.url)
+  }
+
+  async function searchKeenable(query, count) {
+    const r = await fetch('https://api.keenable.ai/v1/search/public', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Keenable-Title': 'meilin' },
+      body: JSON.stringify({ query, max_results: count, mode: 'pro' })
+    })
+    if (!r.ok) { const t = await r.text(); throw new Error('Keenable ' + r.status + ': ' + t.slice(0, 200)) }
+    const data = await r.json()
+    if (data.error) throw new Error(data.message)
+    return (data.results || []).map(r => ({
+      title: r.title, url: r.url, snippet: r.snippet, source: new URL(r.url).hostname, engine: 'keenable'
+    })).filter(x => x.url)
+  }
+
+  async function searchLocal(query, count) {
+    const url = 'https://html.duckduckgo.com/html/?q=' + encodeURIComponent(query)
+    const r = await fetch('https://corsproxy.io/?' + encodeURIComponent(url), { headers: { 'Accept': 'text/html' } })
+    if (!r.ok) throw new Error('Local proxy ' + r.status)
+    const html = await r.text()
+    // 使用正则解析，避免 DOMParser（Worker 环境可能不支持）
+    const results = []
+    const regex = /<a[^>]*class="result__snippet"[^>]*href="([^"]*)"[^>]*>([^<]+)<\/a>/g
+    let match
+    while ((match = regex.exec(html)) && results.length < 20) {
+      const [, url, snippet] = match
+      results.push({ title: snippet.slice(0, 80), url: match[1], snippet: snippet, source: new URL(match[1]).hostname, engine: 'local' })
+    }
+    // 备用：更宽泛的正则
+    if (!results.length) {
+      const regex2 = /<a[^>]*href="(https?:\/\/[^"]+)"[^>]*>([^<]+)<\/a>/g
+      let match2
+      while ((match2 = regex2.exec(html)) && results.length < 10) {
+        const [, url, title] = match2
+        if (!/duckduckgo\.com/.test(url)) results.push({ title, url, snippet: '', source: new URL(url).hostname, engine: 'local' })
+      }
+    }
+    return results.slice(0, 10).map(r => ({ ...r, engine: 'local' }))
+  }
+
+  const engines = [
+    { name: 'firecrawl', fn: () => searchFirecrawl(payload.query, count) },
+    { name: 'keenable', fn: () => searchKeenable(payload.query, count) },
+    { name: 'local', fn: () => searchLocal(payload.query, count) }
+  ]
+
+  for (const { name, fn } of engines) {
+    // 检查冷却
+    const until = cooldown[name]
+    if (until && Date.now() < until) continue
+
+    try {
+      const res = await fn()
+      if (res && res.length) {
+        return json(200, { results: res, engine: name, attempts: [] })
+      }
+    } catch (e) {
+      const isQuota = /rate|limit|quota|429/i.test(e?.message || '')
+      if (isQuota) {
+        // 冷却 45 分钟
+        cooldown[name] = Date.now() + 45 * 60 * 1000
+      }
+      continue
+    }
+  }
+
+  return json(503, { error: { message: '所有搜索引擎均失败' } })
+}
+
 const handler = {
   async fetch(request, env) {
     const url = new URL(request.url)
@@ -329,6 +435,7 @@ const handler = {
     }
     if (url.pathname === '/api/models' && request.method === 'GET') return apiModels(cfg)
     if (url.pathname === '/api/config' && request.method === 'GET') return apiConfig(cfg)
+    if (url.pathname === '/api/search' && request.method === 'POST') return apiSearch(request, env)
     if (url.pathname.startsWith('/api/net-proxy/') && (request.method === 'GET' || request.method === 'POST')) {
       return apiNetProxy(request, env)
     }
