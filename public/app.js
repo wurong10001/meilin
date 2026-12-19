@@ -1759,13 +1759,18 @@
     }, 120)
   }
 
+  // 免费模型兜底列表（当 /api/models 返回为空或不可用时）
+  var KNOWN_FREE_MODELS = ['deepseek-chat', 'deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-1017', 'deepseek-coder']
+
   async function refreshFreeModels() {
     try {
       var r = await fetch('/api/models')
       var d = await r.json()
-      state.freeModels = d.data || []
+      var models = d.data || []
+      // 兜底：上游返回为空时，使用已知免费模型列表
+      state.freeModels = models.length ? models : KNOWN_FREE_MODELS
     } catch (e) {
-      state.freeModels = []
+      state.freeModels = KNOWN_FREE_MODELS
     }
     // 免费模型不可用时，隐藏设置里的「默认免费模型」字段
     var freeLabel = null

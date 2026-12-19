@@ -104,8 +104,11 @@ async function apiChat(request, cfg) {
   if (!messages.length) {
     return json(400, { error: { message: 'messages 不能为空' } })
   }
-  // 渠道判定：显式 channel='nim'，或模型命中排队模型固定列表
-  const isNim = payload?.channel === 'nim' || NIM_MODELS.includes(payload?.model)
+  // 渠道判定：显式 channel='nim'，或模型命中排队模型固定列表，或模型名匹配已知 NIM 提供商前缀
+  const modelName = payload?.model || ''
+  const isNim = payload?.channel === 'nim'
+    || NIM_MODELS.includes(modelName)
+    || /^(nvidia\/|moonshotai\/|google\/|qwen\/|minimaxai\/|z-ai\/|stepfun-ai\/|thinkingmachines\/|bigcode\/|poolside\/)/.test(modelName)
   if (isNim && !cfg.nimKey) {
     return json(500, { error: { message: '服务器还没配置排队模型 KEY：请在 .env 或 Worker 变量里添加 nim-key。' } })
   }
@@ -169,6 +172,14 @@ async function apiChat(request, cfg) {
   })
 }
 
+/** 已知的免费 DeepSeek 模型（作为上游 /models 返回为空或受限时的兜底） */
+const KNOWN_FREE_MODELS = [
+  'deepseek-chat',
+  'deepseek-v4.1-flash-1214',
+  'deepseek-v4.1-flash-1017',
+  'deepseek-coder'
+]
+
 async function apiModels(cfg) {
   if (!cfg.apiKey) return json(500, { error: { message: '服务器没配 KEY' } })
   let r
@@ -185,10 +196,12 @@ async function apiModels(cfg) {
     data = JSON.parse(text)
   } catch {}
   if (!r.ok) return json(r.status, data)
+  const models = (data.data || data.models || [])
+    .map((m) => (typeof m === 'string' ? m : m.id))
+    .filter(Boolean)
+  // 兜底：上游返回为空时，返回已知免费模型
   return json(200, {
-    data: (data.data || data.models || [])
-      .map((m) => (typeof m === 'string' ? m : m.id))
-      .filter(Boolean)
+    data: models.length ? models : KNOWN_FREE_MODELS
   })
 }
 
