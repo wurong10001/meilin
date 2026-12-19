@@ -194,14 +194,14 @@ async function apiModels(cfg) {
   try {
     data = JSON.parse(text)
   } catch {}
-  if (!r.ok) return json(r.status, data)
+  // 上游返回 401/403（需认证）或返回空列表时，都回退到已知免费模型
+  if (!r.ok || (data.data || data.models || []).length === 0) {
+    return json(200, { data: KNOWN_FREE_MODELS })
+  }
   const models = (data.data || data.models || [])
     .map((m) => (typeof m === 'string' ? m : m.id))
     .filter(Boolean)
-  // 兜底：上游返回为空时，返回已知免费模型
-  return json(200, {
-    data: models.length ? models : KNOWN_FREE_MODELS
-  })
+  return json(200, { data: models.length ? models : KNOWN_FREE_MODELS })
 }
 
 /** 只回传非敏感信息：模型名 + 是否已配好服务端 Key + 排队模型列表 + 模型参数 */
