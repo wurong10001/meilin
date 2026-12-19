@@ -174,9 +174,7 @@ async function apiChat(request, cfg) {
 
 /** 已知的免费 DeepSeek 模型（作为上游 /models 返回为空或受限时的兜底） */
 const KNOWN_FREE_MODELS = [
-  'deepseek-v4.1-flash-1214-free',
-  'deepseek-v4.1-flash-1017-free',
-  'deepseek-chat'
+  'deepseek-v4.1-flash-1214-free'
 ]
 
 async function apiModels(cfg) {
