@@ -1760,7 +1760,7 @@
   }
 
   // 免费模型兜底列表（当 /api/models 返回为空或不可用时）
-  var KNOWN_FREE_MODELS = ['deepseek-chat', 'deepseek-v4.1-flash-1214', 'deepseek-v4.1-flash-1017', 'deepseek-coder']
+  var KNOWN_FREE_MODELS = ['deepseek-v4.1-flash-1214-free', 'deepseek-v4.1-flash-1017-free', 'deepseek-chat']
 
   async function refreshFreeModels() {
     try {
