@@ -111,7 +111,7 @@ gh auth token
 
 - **虚拟文件系统**：`/workspace`（LightningFS → IndexedDB 持久化），刷新后保留；`ls / cd / pwd / cat / write / echo > / mkdir / touch / rm` 等命令
 - **Git 增量缓存**：`git clone <url> [目录]`（浅克隆）、`git fetch`、`git pull`、`git status`、`git log`、`git remote`，基于 isomorphic-git，后续拉取只请求缺失对象
-- **MoonBit wasm32**：`sha1 <文本>` 与 `git hash-object <文件>` 由 MoonBit 编译的 SHA-1 模块计算（`moonbit/` → `public/wasm/sha1.wasm`）
+- **MoonBit wasm32**：`sha1 <文本>` 与 `git hash-object <文件>` 由 MoonBit 编译的 SHA-1 模块计算（`moonbit/` → `public/wasm/sha1.wasm`）；系统搜索插件 `web_search` 的请求构造与响应解析同样由 MoonBit 实现（`moonbit/search/` → `public/wasm/search.wasm`），网络请求由 `public/net-proxy.js`（`/api/net-proxy/`）单独代理
 - 输出区可滚动（最多保留 600 行），输入框支持 ↑/↓ 命令历史
 
 **Git 代理**：浏览器同源限制通过 Worker 的 `/api/git-proxy/<host>/<path>` 转发（`isomorphic-git` 的 `corsProxy`），默认只允许白名单 `github.com,gitee.com,gitlab.com,codeberg.org`，且要求同源调用；可用 Worker 变量 `GIT_HOSTS`（逗号分隔）覆盖。**更新 `index.js` 后需要到 Cloudflare 重新部署 Worker**，否则线上工作台的 `git clone/fetch/pull` 会返回 404；其余 VFS / SHA-1 命令不依赖 Worker，push 静态文件后即可用。
@@ -120,7 +120,7 @@ gh auth token
 
 ```bash
 npm install
-npm run build        # 重新打包 vendor/workbench.js 并编译 public/wasm/sha1.wasm
+npm run build        # 重新打包 vendor/workbench.js 并编译 public/wasm/{sha1,search}.wasm
 # 或者分开：npm run build:vendor / npm run build:wasm
 ```
 

@@ -68,7 +68,6 @@
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
  }
- var NET_PROXY = '/api/net-proxy'
 
   /** 获取工作模式工具列表（内置 + 插件注册） */
   function getWorkbenchTools() {
@@ -145,227 +144,45 @@
           }
         }
       },
-      {
-        type: "function",
-        function: {
-          name: "bing_search",
-          description: "使用 Bing 搜索网络内容，返回结构化结果",
-          parameters: {
-            type: "object",
-            properties: {
-              query: { type: "string", description: "搜索查询词" },
-              count: { type: "number", description: "返回结果数量，默认 10，最大 50" }
-            },
-            required: ["query"]
-          }
-        }
-      },
-      {
-        type: "function",
-        function: {
-          name: "browser_search",
-          description: "使用用户浏览器环境搜索（复用指纹、Cookie、登录态），通过 Edge WebMCP 直接在用户浏览器中搜索",
-          parameters: {
-            type: "object",
-            properties: {
-              query: { type: "string", description: "搜索查询词" },
-              count: { type: "number", description: "返回结果数量，默认 10，最大 20" },
-              engine: { type: "string", description: "搜索引擎：duckduckgo、bing、google", enum: ["duckduckgo", "bing", "google"] }
-            },
-            required: ["query"]
-          }
-        }
-      }
     ]
-    // 合并插件注册的工具
-    var pluginTools = (window.Plugins && Plugins.tools && Plugins.tools.list) ? Plugins.tools.list() : []
-    return builtin.concat(pluginTools)
+    // 合并插件注册的工具（插件通过 api.tools.register 注册，含执行函数时由插件执行）
+    return builtin.concat(getPluginTools())
+  }
+
+  function getPluginTools() {
+    return (window.Plugins && Plugins.tools && Plugins.tools.list) ? Plugins.tools.list() : []
   }
 
   /* 工作模式 AI 工具定义（工作模式下可被模型调用） */
-  var WORKBENCH_TOOLS = getWorkbenchTools()
+  async function runWorkbenchTool(toolCall) {
+    var name = toolCall.name
+    var args = {}
+    try { args = JSON.parse(toolCall.arguments || '{}') } catch (e) { args = {} }
 
-  function parseBingResults(html, limit) {
-   var doc = new DOMParser().parseFromString(String(html || ''), 'text/html')
-   var maxResults = Math.max(0, Math.min(50, Math.floor(Number(limit) || 50)))
-   var results = []
-   var cards = doc.querySelectorAll('li.b_algo, .b_algo, #b_results li, #b_results article, #b_results h2, #b_results h3')
-   Array.prototype.forEach.call(cards, function (item) {
-     if (results.length >= maxResults) return
-     var link = item.matches('h2, h3') ? item.querySelector('a') : item.querySelector('h2 a, h3 a')
-     var title = link && link.textContent.replace(/\s+/g, ' ').trim()
-     var href = link && link.getAttribute('href')
-     if (!title || !href) return
-     try {
-       href = new URL(href, location.href).href
-       if (!/^https?:$/.test(new URL(href).protocol)) return
-     } catch (e) {
-       return
-     }
-     var card = item.closest('li, article, .b_algo, [class*="result"]') || item
-     var excerpt = card.querySelector('.b_caption p') ||
-       card.querySelector('[class*="snippet"]') ||
-       card.querySelector('.b_caption') ||
-       card.querySelector('p')
-     var snippet = excerpt ? excerpt.textContent.replace(/\s+/g, ' ').trim() : ''
-     if (results.some(function (result) { return result.url === href })) return
-     results.push({ title: title, url: href, snippet: snippet })
-   })
-   if (!results.length) {
-     var pageText = (doc.body && doc.body.textContent || '').replace(/\s+/g, ' ').trim()
-     if (/there are no results|no results found|没有找到相关结果|未找到相关结果/i.test(pageText)) return []
-     throw new Error('Bing 返回页面中没有可识别的搜索结果，可能遇到验证/限流或页面结构已变化')
-   }
-   return results
- }
-
- /* 执行工作模式工具调用 */
- async function runWorkbenchTool(toolCall) {
-   var name = toolCall.name
-   var args = {}
-   try { args = JSON.parse(toolCall.arguments || '{}') } catch (e) { args = {} }
-
-   var result
-   try {
-     if (!window.Workspace) {
-       result = '工作模式未加载，无法调用工具'
-     } else if (name === 'readFile') {
-       result = await window.Workspace.readFile(args.path)
-     } else if (name === 'writeFile') {
-       result = await window.Workspace.writeFile(args.path, args.content)
-     } else if (name === 'listFiles') {
-       result = await window.Workspace.listFiles(args.path)
-    } else if (name === 'deletePath') {
-       result = await window.Workspace.deletePath(args.path, args.recursive)
-     } else if (name === 'bing_search') {
-       var query = args.query
-       var count = args.count || 10
-       if (count > 50) count = 50
-       var url = "https://www.bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count
-       var res = await fetch(NET_PROXY + "/https://www.bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count, {
-         headers: { "Accept": "text/html" }
-       })
-       if (!res.ok) throw new Error("Bing 搜索失败：" + res.status)
-       var html = await res.text()
-       result = parseBingResults(html, count)
-       if (!result.length) result = 'Bing 没有找到匹配结果'
-           } else if (name === 'web_search') {
-        var query = args.query
-        var count = Math.min(args.count || 10, 20)
-        var engine = args.engine || 'auto'
-        result = await webSearch(query, count, engine)
-      } else if (name === 'browser_search') {
-        var query = args.query
-        var count = Math.min(args.count || 10, 20)
-        // 使用统一的 /api/search 端点（Worker 端引擎链：Firecrawl → Keenable → Local）
-        try {
-          var res = await fetch('/api/search', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ query: query, count: count })
-          })
-          if (res.ok) {
-            var data = await res.json()
-            if (data.results && data.results.length) {
-              result = data.results
-            } else {
-              throw new Error('搜索无结果')
-            }
-          } else {
-            throw new Error('搜索请求失败：' + res.status)
-          }
-        } catch (e) {
-          // 回退到直连搜索引擎
-          result = await webSearch(query, count, 'auto')
-        }
+    var result
+    try {
+      if (window.Plugins && Plugins.tools && Plugins.tools.hasHandler && Plugins.tools.hasHandler(name)) {
+        result = await Plugins.tools.call(name, args, toolCall)
+      } else if (!window.Workspace) {
+        result = '工作模式未加载，无法调用工具'
+      } else if (name === 'readFile') {
+        result = await window.Workspace.readFile(args.path)
+      } else if (name === 'writeFile') {
+        result = await window.Workspace.writeFile(args.path, args.content)
+      } else if (name === 'listFiles') {
+        result = await window.Workspace.listFiles(args.path)
+      } else if (name === 'deletePath') {
+        result = await window.Workspace.deletePath(args.path, args.recursive)
+      } else if (name === 'mkdir') {
+        result = await window.Workspace.mkdir(args.path)
+      } else {
+        result = '未知工具：' + name
       }
-
-   } catch (e) {
-     result = '工具执行错误：' + (e && e.message ? e.message : String(e))
-   }
-   return { name: name, arguments: toolCall.arguments, result: result, id: toolCall.id }
- }
-
- /** 多引擎网页搜索（自动故障转移） */
- async function webSearch(query, count, engine) {
-   var engines = []
-   if (engine === 'auto' || engine === 'duckduckgo') {
-     engines.push({ name: 'duckduckgo', fn: searchDuckDuckGo })
-   }
-   if (engine === 'auto' || engine === 'bing') {
-     engines.push({ name: 'bing', fn: searchBing })
-   }
-   if (engine === 'auto' || engine === 'brave') {
-     engines.push({ name: 'brave', fn: searchBrave })
-   }
-
-   var lastError = null
-   for (var i = 0; i < engines.length; i++) {
-     try {
-       var res = await engines[i].fn(query, count)
-       if (res && res.length) {
-         return res
-       }
-     } catch (e) {
-       lastError = e
-       continue // 尝试下一个引擎
-     }
-   }
-   throw lastError || new Error('所有搜索引擎均失败')
- }
-
- /** DuckDuckGo HTML 搜索（免费、无需 Key） */
- async function searchDuckDuckGo(query, count) {
-   var url = "https://html.duckduckgo.com/html/?q=" + encodeURIComponent(query)
-   var res = await fetch(NET_PROXY + "/" + url, { headers: { "Accept": "text/html" } })
-   if (!res.ok) throw new Error("DuckDuckGo 搜索失败：" + res.status)
-   var html = await res.text()
-   return parseDuckDuckGoResults(html, count)
- }
-
- /** 解析 DuckDuckGo HTML 结果 */
- function parseDuckDuckGoResults(html, limit) {
-   var doc = new DOMParser().parseFromString(String(html || ''), 'text/html')
-   var maxResults = Math.max(0, Math.min(20, Math.floor(Number(limit) || 10)))
-   var results = []
-   var links = doc.querySelectorAll('.result__snippet, .result__url, .result__title a, a.result__snippet')
-   // DuckDuckGo HTML 结构：result 类
-   var items = doc.querySelectorAll('.result, .links_main, .web-result')
-   Array.prototype.forEach.call(items, function (item) {
-     if (results.length >= maxResults) return
-     var titleEl = item.querySelector('.result__title a, .result__snippet, h2 a, .snippet')
-     var linkEl = item.querySelector('.result__title a, .result__url a, a[href^="http"]')
-     var snippetEl = item.querySelector('.result__snippet, .snippet, .result__summary')
-     var title = titleEl ? titleEl.textContent.replace(/\s+/g, ' ').trim() : ''
-     var href = linkEl ? linkEl.getAttribute('href') : ''
-     var snippet = snippetEl ? snippetEl.textContent.replace(/\s+/g, ' ').trim() : ''
-     if (!title || !href) return
-     try {
-       href = new URL(href, location.href).href
-       if (!/^https?:$/.test(new URL(href).protocol)) return
-     } catch (e) { return }
-     if (results.some(function (r) { return r.url === href })) return
-     results.push({ title: title, url: href, snippet: snippet })
-   })
-   return results
- }
-
- /** Bing 搜索（复用现有逻辑） */
- async function searchBing(query, count) {
-   var res = await fetch(NET_PROXY + "/https://www.bing.com/search?q=" + encodeURIComponent(query) + "&count=" + count, {
-     headers: { "Accept": "text/html" }
-   })
-   if (!res.ok) throw new Error("Bing 搜索失败：" + res.status)
-   var html = await res.text()
-   return parseBingResults(html, count)
- }
-
- /** Brave Search API（需 Key，可选） */
- async function searchBrave(query, count) {
-   // 如果有 Brave API Key 可在这里实现
-   // 目前返回空数组让故障转移继续
-   return []
- }
+    } catch (e) {
+      result = '工具执行错误：' + (e && e.message ? e.message : String(e))
+    }
+    return { name: name, arguments: toolCall.arguments, result: result, id: toolCall.id }
+  }
 
  function svgIcon(name, className) {
    var paths = SVG_ICONS[name]
@@ -1935,7 +1752,7 @@
     if (a && a.type === 'nim') bodyObj.channel = 'nim'
     if (tools && tools.length) {
       bodyObj.tools = tools
-      bodyObj.tool_choice = 'required'
+      bodyObj.tool_choice = currentMode() === 'workbench' ? 'required' : 'auto'
     }
 
     var retriedEffort = false
@@ -2183,7 +2000,9 @@
     var msgIndex = c.messages.length - 1
     var node = renderStreamingShell()
     var typingShown = false
-    var tools = currentMode() === 'workbench' ? getWorkbenchTools() : null
+    var pluginTools = getPluginTools()
+    var tools = currentMode() === 'workbench' ? getWorkbenchTools() : pluginTools
+    if (tools && !tools.length) tools = null
     var toolRound = 0
 
     /** 合并流式事件：连续 thinking/text delta 合并成单个块，工具调用按轮次插入 */

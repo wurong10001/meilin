@@ -83,22 +83,39 @@
       return next
     },
 
-    /** 插件注册的工具（供模型调用） */
+    /** 插件注册的工具（供模型调用）；handler 为可选的执行函数（由插件实现） */
     tools: {
-      register: function (toolDef, pluginId) {
+      register: function (toolDef, pluginId, handler) {
         var name = toolDef && toolDef.function && toolDef.function.name
         if (!name) return false
         var tools = Plugins._tools || (Plugins._tools = {})
         if (tools[name]) return false // 防止重复
         if (pluginId) toolDef.__pluginId = pluginId
         tools[name] = toolDef
+        if (typeof handler === 'function') {
+          Plugins._toolHandlers = Plugins._toolHandlers || {}
+          Plugins._toolHandlers[name] = { pluginId: pluginId, fn: handler }
+        }
         if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools()
         return true
       },
       unregister: function (name) {
         var tools = Plugins._tools
-        if (tools && tools[name]) { delete tools[name]; if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools(); return true }
+        if (tools && tools[name]) {
+          delete tools[name]
+          if (Plugins._toolHandlers) delete Plugins._toolHandlers[name]
+          if (window.MeilinHost && MeilinHost.refreshTools) MeilinHost.refreshTools()
+          return true
+        }
         return false
+      },
+      hasHandler: function (name) {
+        return !!(Plugins._toolHandlers && Plugins._toolHandlers[name])
+      },
+      call: function (name, args, toolCall) {
+        var h = Plugins._toolHandlers && Plugins._toolHandlers[name]
+        if (!h) return Promise.reject(new Error('插件工具没有执行函数：' + name))
+        return Promise.resolve().then(function () { return h.fn(args || {}, toolCall || {}) })
       },
       list: function () {
         var tools = Plugins._tools || {}
@@ -204,9 +221,14 @@
           if (Plugins._tools[name].__pluginId === id) delete Plugins._tools[name]
         })
       }
+      if (Plugins._toolHandlers) {
+        Object.keys(Plugins._toolHandlers).forEach(function (name) {
+          if (Plugins._toolHandlers[name].pluginId === id) delete Plugins._toolHandlers[name]
+        })
+      }
     },
     _detachAll: function () {
-      hooks = {}; composerButtons = []; messageActions = []; Plugins._tools = {}
+      hooks = {}; composerButtons = []; messageActions = []; Plugins._tools = {}; Plugins._toolHandlers = {}
     },
 
     _api: function (pluginId) {
@@ -250,8 +272,8 @@
           }
         },
         tools: {
-          /** 注册工具供模型调用（工作模式） */
-          register: function (toolDef) { return Plugins.tools.register(toolDef, pluginId) },
+          /** 注册工具供模型调用（聊天/工作模式均可）；handler(args, toolCall) 执行工具 */
+          register: function (toolDef, handler) { return Plugins.tools.register(toolDef, pluginId, handler) },
           /** 注销工具 */
           unregister: function (name) { return Plugins.tools.unregister(name) },
           /** 获取所有插件注册的工具 */

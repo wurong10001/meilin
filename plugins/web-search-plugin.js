@@ -1,49 +1,79 @@
 ({
-  name: "Web Search (ModSearch风格)",
-  description: "基于 modsearch 理念的免费网页搜索插件，支持多引擎自动故障转移：DuckDuckGo HTML、Bing、Brave Search API",
+  name: "Web Search (MoonBit)",
+  description: "系统插件（翻译/兼容层）：加载 /wasm/search.wasm 插件本体，注册其导出的 AI 工具，并通过独立 JS 网络代理完成请求。",
   init: function (api) {
-    // 注册搜索工具供模型调用（工作模式）
-    api.tools.register({
-      type: "function",
-      function: {
-        name: "web_search",
-        description: "搜索网络内容，返回结构化结果（标题、URL、摘要）。支持多引擎自动故障转移：duckduckgo → bing → brave",
-        parameters: {
-          type: "object",
-          properties: {
-            query: { type: "string", description: "搜索查询词" },
-            count: { type: "number", description: "返回结果数量，默认 10，最大 20" },
-            engine: { type: "string", description: "搜索引擎：auto(自动故障转移)、duckduckgo、bing、brave", enum: ["auto", "duckduckgo", "bing", "brave"] }
-          },
-          required: ["query"]
-        }
-      }
-    });
+    var WASM_URL = '/wasm/search.wasm'
+    var wasmExports = null
+    var wasmLoading = null
+    var decoder = new TextDecoder()
+    var encoder = new TextEncoder()
 
-    // 提供给用户点击的按钮（输入框上方）
-    api.ui.composerButton({
-      id: "web-search-btn",
-      label: "🔍 搜索",
-      title: "使用 Web Search 插件搜索并将结果插入对话",
-      onClick: async function () {
-        var query = prompt("请输入搜索关键词：")
-        if (!query) return
-        api.toast("正在搜索：" + query)
+    function loadWasm() {
+      if (wasmExports) return Promise.resolve(wasmExports)
+      if (wasmLoading) return wasmLoading
+      wasmLoading = fetch(WASM_URL).then(function (res) {
+        if (!res.ok) throw new Error('search.wasm 加载失败（HTTP ' + res.status + '）')
+        return res.arrayBuffer()
+      }).then(function (buf) {
+        return WebAssembly.instantiate(buf, {})
+      }).then(function (mod) {
+        wasmExports = mod.instance ? mod.instance.exports : mod.exports
+        return wasmExports
+      })
+      return wasmLoading
+    }
+
+    function readWasmString(ex, ptr) {
+      var len = new Int32Array(ex.memory.buffer, ptr - 4, 1)[0]
+      return decoder.decode(new Uint8Array(ex.memory.buffer, ptr, len))
+    }
+
+    function allocString(ex, str) {
+      var bytes = encoder.encode(str)
+      var ptr = ex.alloc(bytes.length || 1)
+      new Uint8Array(ex.memory.buffer, ptr, bytes.length).set(bytes)
+      return ptr
+    }
+
+    async function driveTool(ex, toolName, args) {
+      var proxy = window.MeilinNetProxy
+      if (!proxy || typeof proxy.request !== 'function') {
+        throw new Error('网络代理未加载（缺少 /net-proxy.js）')
+      }
+      var env = JSON.parse(readWasmString(
+        ex,
+        ex.plugin_call_begin(allocString(ex, toolName), allocString(ex, JSON.stringify(args || {})))
+      ))
+      var safety = 0
+      while (env && env.type === 'http') {
+        if (++safety > 10) throw new Error('搜索状态机循环次数超限')
+        var resp
         try {
-          // 直接调用内部搜索函数（通过工具调用桥接）
-          var toolCall = {
-            name: "web_search",
-            arguments: JSON.stringify({ query: query, count: 10, engine: "auto" }),
-            id: "manual-" + Date.now()
-          }
-          // 这里需要宿主支持手动触发工具调用，暂时提示用户
-          api.toast("请在对话中发送：搜索 " + query)
+          resp = await proxy.request(env.request)
         } catch (e) {
-          api.toast("搜索失败：" + e.message)
+          resp = { ok: false, status: 0, text: String((e && e.message) || e) }
         }
+        var status = resp && typeof resp.status === 'number' ? resp.status : (resp && resp.ok ? 200 : 0)
+        var body = resp && typeof resp.text === 'string' ? resp.text : ''
+        env = JSON.parse(readWasmString(ex, ex.plugin_call_feed(status, allocString(ex, body))))
       }
-    });
+      if (env && env.type === 'result') return env.results
+      throw new Error((env && env.message) || '搜索失败')
+    }
 
-    api.toast("Web Search 插件已加载，模型可调用 web_search 工具")
+    loadWasm().then(function (ex) {
+      var manifest = JSON.parse(readWasmString(ex, ex.plugin_manifest()))
+      var tools = manifest.tools || []
+      tools.forEach(function (toolDef) {
+        var name = toolDef && toolDef.function && toolDef.function.name
+        if (!name) return
+        api.tools.register(toolDef, function (args, toolCall) {
+          return driveTool(ex, name, args)
+        })
+      })
+      api.toast((manifest.name || 'Web Search') + ' 已加载，AI 可调用 web_search 工具')
+    }).catch(function (e) {
+      api.toast('Web Search 加载失败：' + ((e && e.message) || e))
+    })
   }
 })
