@@ -789,6 +789,11 @@
     if (text.charAt(text.length - 1) === '\n') text = text.slice(0, -1);
     var rawName = String(lang || '').trim().toLowerCase();
     var shown = rawName || 'text';
+    // widget 代码块：交给安全的富媒体渲染器；失败则降级为普通代码块
+    if (shown === 'widget' && typeof root.Widgets !== 'undefined' && root.Widgets.renderFromCodeBlock) {
+      var widgetHtml = root.Widgets.renderFromCodeBlock(text);
+      if (widgetHtml) return widgetHtml;
+    }
     var body = highlight(text, shown);
     return '<div class="code-wrap">' +
       '<div class="code-head"><span class="lang">' + escapeHtml(shown) + '</span>' +

@@ -1,0 +1,75 @@
+/* widget.css —— AI 富媒体组件样式（主题自适应，安全受控） */
+
+.widget {
+  margin: 12px 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--bg-soft);
+  overflow: hidden;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", sans-serif;
+}
+.widget-title {
+  padding: 10px 14px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--fg);
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-elevated);
+}
+.widget-body { padding: 12px 14px; }
+
+/* 对比表 */
+.widget-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.widget-table th, .widget-table td {
+  border: 1px solid var(--border);
+  padding: 8px 10px;
+  text-align: left;
+  vertical-align: top;
+  color: var(--fg);
+}
+.widget-table th { background: var(--bg-elevated); font-weight: 700; }
+.widget-table td.w-hl { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+
+/* 流程步骤 */
+.w-flow { display: flex; flex-direction: column; gap: 10px; }
+.w-step { display: flex; gap: 10px; align-items: flex-start; }
+.w-step-num {
+  flex: none; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center;
+  background: var(--accent); color: var(--accent-fg);
+  font-size: 12px; font-weight: 700;
+}
+.w-step-main { flex: 1; min-width: 0; }
+.w-step-title { font-size: 13.5px; font-weight: 650; color: var(--fg); }
+.w-step-desc { font-size: 12.5px; color: var(--muted); margin-top: 2px; line-height: 1.5; }
+
+/* 柱状图 */
+.w-chart { display: flex; flex-direction: column; gap: 9px; }
+.w-bar-row { display: flex; align-items: center; gap: 10px; font-size: 12.5px; }
+.w-bar-label { width: 90px; flex: none; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-bar-track { flex: 1; height: 10px; border-radius: 6px; background: var(--bg); overflow: hidden; }
+.w-bar-fill { height: 100%; border-radius: 6px; background: linear-gradient(90deg, var(--accent), color-mix(in srgb, var(--accent) 60%, #8257e5)); }
+.w-bar-val { width: 56px; flex: none; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+
+/* 卡片 */
+.w-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; }
+.w-card { position: relative; border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg-elevated); }
+.w-card-badge { position: absolute; top: 8px; right: 8px; font-size: 11px; color: var(--accent); background: var(--accent-soft); border-radius: 999px; padding: 1px 8px; }
+.w-card-title { font-size: 13.5px; font-weight: 700; color: var(--fg); padding-right: 44px; }
+.w-card-body { font-size: 12.5px; color: var(--muted); margin-top: 6px; line-height: 1.55; }
+
+/* 指标卡 */
+.w-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+.w-kpi { border: 1px solid var(--border); border-radius: 10px; padding: 12px; background: var(--bg-elevated); text-align: center; }
+.w-kpi-value { font-size: 22px; font-weight: 750; color: var(--accent); font-variant-numeric: tabular-nums; }
+.w-kpi-label { font-size: 12.5px; color: var(--fg); margin-top: 4px; }
+.w-kpi-hint { font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+/* 窄屏 */
+@media (max-width: 520px) {
+  .widget-body { padding: 10px; }
+  .widget-table { font-size: 12px; }
+  .widget-table th, .widget-table td { padding: 6px 7px; }
+  .w-bar-label { width: 64px; }
+  .w-cards { grid-template-columns: 1fr; }
+}

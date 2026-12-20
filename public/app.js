@@ -1718,6 +1718,14 @@
     var sys = (state.settings.system && state.settings.system.trim()) || '你是一个有用的AI助手。'
     // 明确要求模型不要输出内部标记和推理过程
     sys += '\n\n重要：直接给出最终答案，不要输出任何内部标签（如 <|channel|> <|analysis|> <assistant> 等），不要输出你的思考过程或分析笔记。'
+    // 富媒体组件：当内容适合可视化时，输出 ```widget JSON 块，前端会渲染成卡片/表格/图表。
+    sys += '\n\n【富媒体组件】当回答包含对比、流程步骤、数据指标或列表时，你可以用 widget 代码块输出可视化组件（系统会自动渲染成卡片，用户无需任何操作）。仅在确实能提升可读性时使用，普通回答仍用常规 Markdown。语法是三个反引号加 widget，然后一行 JSON，再用三个反引号闭合。支持的类型：'
+    sys += '\n- compare 对比表：{"type":"compare","title":"标题","columns":["列1","列2"],"rows":[["a","b"]],"highlights":[0]}'
+    sys += '\n- flow 流程步骤：{"type":"flow","title":"标题","steps":[{"title":"步骤","desc":"说明"}]}'
+    sys += '\n- chart 柱状图：{"type":"chart","title":"标题","unit":"","items":[{"label":"A","value":10}]}'
+    sys += '\n- cards 卡片：{"type":"cards","title":"标题","cards":[{"title":"标题","body":"内容","badge":"标签"}]}'
+    sys += '\n- kpi 指标卡：{"type":"kpi","title":"标题","items":[{"label":"名称","value":"12","hint":"说明"}]}'
+    sys += '\nJSON 必须是合法且可被 JSON.parse 解析的；字段值都用字符串文本，不要写 HTML 或脚本。'
     arr.push({ role: 'system', content: sys })
     chat.messages.forEach(function (m) {
       // 工具消息：保留 tool_call_id 和 name，内容按需清洗
