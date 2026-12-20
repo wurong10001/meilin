@@ -197,10 +197,14 @@
 
   function toast(msg) {
     var t = $('toast')
+    if (!t) return
     t.textContent = msg
+    t.classList.remove('show')
+    // 重新触发进入动画
+    void t.offsetWidth
     t.classList.add('show')
     clearTimeout(toast._t)
-    toast._t = setTimeout(function () { t.classList.remove('show') }, 2200)
+    toast._t = setTimeout(function () { t.classList.remove('show') }, 3000)
   }
 
   function saveAll() {
