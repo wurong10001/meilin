@@ -1637,18 +1637,88 @@
   }
 
   /** 获取当前选中模型支持的 thinking_effort 等级列表 */
-  function getModelThinkingEffort(active) {
-    if (!active) return ['off', 'low', 'medium', 'high']
-    if (active.type === 'server' || active.type === 'nim') {
-      // 服务端模型：默认全部支持（NIM 渠道自定义 thinking_effort 不会转发给上游）
-      return ['off', 'low', 'medium', 'high']
+  var DEFAULT_THINKING_EFFORTS = ['off', 'low', 'medium', 'high']
+  var REASONING_EFFORTS = ['none', 'low', 'high', 'max']
+  var EFFORT_ALIASES = { none: 'off', off: 'none', max: 'high', medium: 'high' }
+  var EFFORT_LABELS = {
+    off: '关闭', none: '关闭', minimal: '最低', low: '低', medium: '中等',
+    high: '高', xhigh: '极高', max: '最大'
+  }
+  var modelEffortOverrides = LS.get('modelEffortOverrides', {})
+  if (!modelEffortOverrides || typeof modelEffortOverrides !== 'object' || Array.isArray(modelEffortOverrides)) {
+    modelEffortOverrides = {}
+  }
+
+  function normalizeEffortList(values) {
+    if (typeof values === 'string') values = values.split(/[,\s]+/)
+    if (!Array.isArray(values)) return null
+    var supported = values.map(function (value) { return String(value || '').toLowerCase().trim() })
+      .filter(function (value, index, list) {
+        return /^(off|none|minimal|low|medium|high|xhigh|max)$/.test(value) && list.indexOf(value) === index
+      })
+    return supported.length ? supported : null
+  }
+
+  function modelEffortKey(active) {
+    return active ? modelValue(active) : ''
+  }
+
+  function inferModelEfforts(active) {
+    var model = String(active && active.model || '').toLowerCase()
+    if (/(^|\/)(o[134](?:-|$)|gpt-5(?:-|$))/.test(model) ||
+      /(^|\/)deepseek-r[0-9]|(^|\/)deepseek-reasoner|reasoning/.test(model)) {
+      return REASONING_EFFORTS.slice()
     }
-    var p = state.providers.filter(function (x) { return x.id === active.pid })[0]
-    if (!p || !p.models) return ['off', 'low', 'medium', 'high']
-    var m = p.models.filter(function (x) { return (typeof x === 'string' ? x : x.id) === active.model })[0]
-    if (!m) return ['off', 'low', 'medium', 'high']
-    var eff = typeof m === 'string' ? ['off', 'low', 'medium', 'high'] : (m.thinking_effort || ['off', 'low', 'medium', 'high'])
-    return eff
+    return DEFAULT_THINKING_EFFORTS.slice()
+  }
+
+  function getModelThinkingEffort(active) {
+    if (!active) return DEFAULT_THINKING_EFFORTS.slice()
+    var key = modelEffortKey(active)
+    var overridden = normalizeEffortList(modelEffortOverrides[key])
+    if (overridden) return overridden
+
+    var modelInfo = null
+    if (active.type === 'server') {
+      modelInfo = getModelParams(active.model)
+    } else if (active.type === 'nim') {
+      modelInfo = getModelParams(active.model)
+      if (modelInfo.supports_thinking === false) return ['off']
+    } else {
+      var provider = state.providers.filter(function (item) { return item.id === active.pid })[0]
+      var models = provider && provider.models || []
+      modelInfo = models.filter(function (item) { return (typeof item === 'string' ? item : item.id) === active.model })[0]
+    }
+    if (typeof modelInfo === 'string') return inferModelEfforts(active)
+    modelInfo = modelInfo || {}
+    var capabilities = modelInfo.capabilities || {}
+    var metadata = modelInfo.metadata || {}
+    var declared = normalizeEffortList(
+      modelInfo.thinking_effort || modelInfo.reasoning_effort ||
+      capabilities.thinking_effort || capabilities.reasoning_effort ||
+      metadata.thinking_effort || metadata.reasoning_effort
+    )
+    return declared || inferModelEfforts(active)
+  }
+
+  function rememberModelEfforts(active, effortList) {
+    var normalized = normalizeEffortList(effortList)
+    if (!active || !normalized) return false
+    modelEffortOverrides[modelEffortKey(active)] = normalized
+    LS.set('modelEffortOverrides', modelEffortOverrides)
+    updateThinkingEffortUI(normalized)
+    return true
+  }
+
+  function updateThinkingEffortValue(active, effortList, currentEffort) {
+    var normalized = normalizeEffortList(effortList) || inferModelEfforts(active)
+    var current = String(currentEffort || '')
+    if (normalized.indexOf(current) >= 0) return current
+    var replacement = EFFORT_ALIASES[current]
+    if (replacement && normalized.indexOf(replacement) >= 0) return replacement
+    if (current === 'medium' && normalized.indexOf('high') >= 0) return 'high'
+    if (current === 'high' && normalized.indexOf('max') >= 0) return 'max'
+    return normalized[0]
   }
 
   /** 获取模型参数（上下文窗口、最大输出等） */
@@ -1663,14 +1733,12 @@
     var label = $('s-thinking-label')
     if (!slider || !label) return
 
-    var labels = { off: '关闭', low: '低', medium: '中等', high: '高' }
-    var currentEffort = state.settings.thinkingEffort || 'medium'
+    effortList = normalizeEffortList(effortList) || DEFAULT_THINKING_EFFORTS
+    var currentEffort = updateThinkingEffortValue(state.active, effortList, state.settings.thinkingEffort)
     var currentVal = effortList.indexOf(currentEffort)
-    if (currentVal < 0) currentVal = 0
-    currentEffort = effortList[currentVal] || 'medium'
     slider.max = effortList.length - 1
     slider.value = currentVal
-    label.textContent = labels[currentEffort] || currentEffort
+    label.textContent = EFFORT_LABELS[currentEffort] || currentEffort
 
     // 保存当前选择
     state.settings.thinkingEffort = currentEffort
@@ -1683,14 +1751,13 @@
   /** 获取当前滑动条对应的 thinking_effort 值 */
   function getCurrentThinkingEffort() {
     var slider = $('s-thinking')
-    if (!slider) return state.settings.thinkingEffort || 'medium'
+    if (!slider) return state.settings.thinkingEffort || 'off'
     var active = state.active
     var effortList = getModelThinkingEffort(active)
     var idx = parseInt(slider.value, 10)
-    return effortList[idx] || effortList[0] || 'medium'
+    return effortList[idx] || effortList[0] || 'off'
   }
 
-  var EFFORT_LABELS = { off: '关闭', low: '低', medium: '中等', high: '高' }
   var effortAnimationTimer = null
 
   /** 同步模型与思考强度选择器的当前值 */
@@ -1870,13 +1937,27 @@
       bodyObj.tool_choice = 'required'
     }
 
+    var retriedEffort = false
+    function fetchWithEffortFallback(url, init) {
+      return fetchSSE(url, init, onDelta, signal, onUsage, onToolCalls, onEventLog).catch(function (error) {
+        if (retriedEffort) throw error
+        var supported = extractEffortListFromError(error)
+        if (!supported) throw error
+        retriedEffort = true
+        rememberModelEfforts(a, supported)
+        bodyObj.thinking_effort = getCurrentThinkingEffort()
+        toast('已按当前模型支持的思考强度自动调整并重试')
+        return fetchSSE(url, Object.assign({}, init, { body: JSON.stringify(bodyObj) }), onDelta, signal, onUsage, onToolCalls, onEventLog)
+      })
+    }
+
     if (a && a.type === 'provider') {
       var p = state.providers.filter(function (x) { return x.id === a.pid })[0]
       if (!p) return Promise.reject(new Error('提供商不存在，请在设置里重新选择模型'))
       var base = (p.baseURL || '').trim().replace(/\/+$/, '')
       if (!base) return Promise.reject(new Error('该提供商没填域名'))
       if (!p.apiKey) return Promise.reject(new Error('该提供商没填令牌'))
-      return fetchSSE(base + '/chat/completions', {
+      return fetchWithEffortFallback(base + '/chat/completions', {
         headers: {
           'Content-Type': 'application/json',
           Authorization: 'Bearer ' + p.apiKey
@@ -1886,10 +1967,17 @@
     }
 
     // 免费模型：走服务器代理
-    return fetchSSE('/api/chat', {
+    return fetchWithEffortFallback('/api/chat', {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bodyObj)
     }, onDelta, signal, onUsage, onToolCalls, onEventLog)
+  }
+
+  function extractEffortListFromError(error) {
+    var text = String(error && (error.body || error.message) || '')
+    var match = text.match(/(?:reasoning_effort|thinking_effort)\s+must\s+be\s+one\s+of\s*:\s*([a-z0-9_,\s-]+)/i)
+    if (!match) return null
+    return normalizeEffortList(match[1].split(/[\s,]+/))
   }
 
   /** 各家 OpenAI 兼容端的推理字段不统一，这里归一成一段文本
@@ -1927,8 +2015,14 @@
       if (!res.ok || !res.body) {
         return res.text().then(function (t) {
           var msg = t
-          try { msg = JSON.parse(t).error.message } catch (e) {}
-          throw new Error('HTTP ' + res.status + '：' + String(msg).slice(0, 200))
+          try {
+            var data = JSON.parse(t)
+            msg = data.error && data.error.message || data.message || t
+          } catch (e) {}
+          var error = new Error('HTTP ' + res.status + '：' + String(msg).slice(0, 500))
+          error.status = res.status
+          error.body = t
+          throw error
         })
       }
       var reader = res.body.getReader()
@@ -2426,10 +2520,12 @@
       var data = await res.json()
       var rawList = data.data || data.models || []
       var list = rawList.map(function (m) {
-        if (typeof m === 'string') return { id: m, thinking_effort: ['off', 'low', 'medium', 'high'] }
-        var eff = m.thinking_effort || m.capabilities && m.capabilities.thinking_effort || m.metadata && m.metadata.thinking_effort
+        if (typeof m === 'string') return { id: m, thinking_effort: inferModelEfforts({ model: m }) }
+        var eff = m.thinking_effort || m.reasoning_effort ||
+          m.capabilities && (m.capabilities.thinking_effort || m.capabilities.reasoning_effort) ||
+          m.metadata && (m.metadata.thinking_effort || m.metadata.reasoning_effort)
         if (!eff) {
-          eff = ['off', 'low', 'medium', 'high']
+          eff = inferModelEfforts({ model: m.id })
         }
         if (typeof eff === 'string') eff = [eff]
         return { id: m.id, thinking_effort: eff }
@@ -2471,7 +2567,7 @@
     }
 
     var providerName = name || base.replace(/^https?:\/\//, '').split('/')[0]
-    var modelInfo = { id: model, thinking_effort: ['off', 'low', 'medium', 'high'] }
+    var modelInfo = { id: model, thinking_effort: inferModelEfforts({ model: model }) }
     var provider = {
       id: uid(),
       name: providerName,
@@ -2525,7 +2621,7 @@
     if (thinkingSlider) {
       var effortList = getModelThinkingEffort(state.active)
       var idx = parseInt(thinkingSlider.value, 10)
-      s.thinkingEffort = effortList[idx] || effortList[0] || 'medium'
+      s.thinkingEffort = effortList[idx] || effortList[0] || 'off'
     }
 
     // pending 提供商：收集勾选
@@ -3279,7 +3375,7 @@
       thinkingSlider.addEventListener('input', function () {
         var effortList = getModelThinkingEffort(state.active)
         var idx = parseInt(this.value, 10)
-        var effort = effortList[idx] || effortList[0] || 'medium'
+        var effort = effortList[idx] || effortList[0] || 'off'
         if (state.settings.thinkingEffort !== effort) {
           var effortLabel = $('s-thinking-label')
           effortLabel.classList.remove('is-changing')
@@ -3455,18 +3551,7 @@
   /** 把滑条/气泡按已存的 thinkingEffort 回填（滑条从设置搬进输入框后，启动时也要回填） */
   function initThinkingEffort() {
     var effortList = getModelThinkingEffort(state.active)
-    var slider = $('s-thinking')
-    var label = $('s-thinking-label')
-    if (slider && label) {
-      var currentVal = state.settings.thinkingEffort || effortList[0] || 'medium'
-      var idx = effortList.indexOf(currentVal)
-      if (idx < 0) idx = 0
-      slider.max = effortList.length - 1
-      slider.value = idx
-      label.textContent = EFFORT_LABELS[currentVal] || currentVal
-    }
-    syncEffortChip()
-    renderEffortSlider()
+    updateThinkingEffortUI(effortList)
   }
 
   function boot() {
