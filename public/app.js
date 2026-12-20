@@ -38,7 +38,8 @@
       theme: 'system',
       thinkingEffort: 'medium', // 思考强度：off/low/medium/high
       libraryAuto: true,        // 自动收集 AI 回复中的代码块到资料库
-      mode: 'chat'              // 模式：chat（聊天）/ workbench（工作模式：VFS + Git + 工具）
+      mode: 'chat',             // 模式：chat（聊天）/ workbench（工作模式：VFS + Git + 工具）
+      webSearch: false          // 聊天模式联网搜索开关（打开时强制模型调用 web_search）
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -1498,6 +1499,9 @@
 
     var modelInfo = null
     if (active.type === 'server') {
+      // 优先用上游 /api/models 返回的思考强度档位；其次用 MODEL_PARAMS 静态配置
+      var upstreamEfforts = state.freeModelEfforts && state.freeModelEfforts[active.model]
+      if (normalizeEffortList(upstreamEfforts)) return normalizeEffortList(upstreamEfforts)
       modelInfo = getModelParams(active.model)
     } else if (active.type === 'nim') {
       modelInfo = getModelParams(active.model)
@@ -1670,8 +1674,11 @@
       var models = d.data || []
       // 兜底：上游返回为空时，使用已知免费模型列表
       state.freeModels = models.length ? models : KNOWN_FREE_MODELS
+      // 保存上游声明的思考强度档位（模型名 -> 数组），供滑条标签动态渲染
+      state.freeModelEfforts = (d.efforts && typeof d.efforts === 'object') ? d.efforts : {}
     } catch (e) {
       state.freeModels = KNOWN_FREE_MODELS
+      state.freeModelEfforts = {}
     }
     // 免费模型不可用时，隐藏设置里的「默认免费模型」字段
     var freeLabel = null
@@ -1726,6 +1733,16 @@
     sys += '\n- cards 卡片：{"type":"cards","title":"标题","cards":[{"title":"标题","body":"内容","badge":"标签"}]}'
     sys += '\n- kpi 指标卡：{"type":"kpi","title":"标题","items":[{"label":"名称","value":"12","hint":"说明"}]}'
     sys += '\nJSON 必须是合法且可被 JSON.parse 解析的；字段值都用字符串文本，不要写 HTML 或脚本。'
+    // 联网搜索引导：聊天模式下，若用户打开联网开关或工具可用，提示模型在时效性问题上主动搜索
+    var hasWebSearch = (window.Plugins && Plugins.tools && Plugins.tools.list &&
+      Plugins.tools.list().some(function (t) { return t && t.function && t.function.name === 'web_search' }))
+    if (hasWebSearch) {
+      if (currentMode() === 'chat' && state.settings.webSearch === true) {
+        sys += '\n\n【联网搜索：已开启】用户已打开联网搜索。本次回答你必须先调用 web_search 工具检索相关信息，再基于检索结果作答，并在回答中注明信息来源。'
+      } else {
+        sys += '\n\n【联网搜索】你具备 web_search 工具。当问题涉及时效性信息（新闻、价格、天气、近期事件、最新政策/版本）、你不确定的事实或需要外部数据时，主动调用 web_search 检索后再回答；普通常识性对话无需搜索。'
+      }
+    }
     arr.push({ role: 'system', content: sys })
     chat.messages.forEach(function (m) {
       // 工具消息：保留 tool_call_id 和 name，内容按需清洗
@@ -1760,7 +1777,9 @@
     if (a && a.type === 'nim') bodyObj.channel = 'nim'
     if (tools && tools.length) {
       bodyObj.tools = tools
-      bodyObj.tool_choice = currentMode() === 'workbench' ? 'required' : 'auto'
+      // 工作模式强制用工具；聊天模式若打开联网搜索开关也强制，否则由模型自行决定
+      var forceTools = currentMode() === 'workbench' || (currentMode() === 'chat' && state.settings.webSearch === true)
+      bodyObj.tool_choice = forceTools ? 'required' : 'auto'
     }
 
     var retriedEffort = false
@@ -3259,6 +3278,23 @@
       if (!pop || pop.hidden) return
       closeEffortPopover()
     })
+
+    // 联网搜索开关（聊天模式）：切换时保存状态并给出提示
+    var wsToggle = $('web-search-toggle')
+    if (wsToggle) {
+      function syncWsToggle() {
+        var on = state.settings.webSearch === true
+        wsToggle.setAttribute('aria-pressed', on ? 'true' : 'false')
+        wsToggle.title = on ? '联网搜索：已开启（点击关闭）' : '联网搜索：让 AI 搜索最新网页信息（点击开启）'
+      }
+      syncWsToggle()
+      wsToggle.onclick = function () {
+        state.settings.webSearch = state.settings.webSearch !== true
+        syncWsToggle()
+        saveAll()
+        toast(state.settings.webSearch ? '联网搜索已开启，AI 将检索网页后回答' : '联网搜索已关闭')
+      }
+    }
 
     var modeBtn = $('mode-chip')
     if (modeBtn) {

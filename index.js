@@ -49,10 +49,12 @@ const NIM_MODELS = [
 ]
 
 /** 模型参数配置（上下文窗口、思考支持等），供前端或服务端参考 */
+// thinking_effort：该模型实际支持的思考强度档位，前端据此动态渲染滑条标签。
+// 未声明的模型由前端按模型名推断（推理模型用 none/low/high/max，其余用 off/low/medium/high）。
 const MODEL_PARAMS = {
-  'poolside/laguna-xs-2.1': { context_window: 262144, max_output_tokens: 8192, supports_thinking: false, supports_tools: false, model_type: 'coding' },
-  'moonshotai/kimi-k3.1-pro': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm' },
-  'qwen/qwen4-35b-a3b': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm' }
+  'poolside/laguna-xs-2.1': { context_window: 262144, max_output_tokens: 8192, supports_thinking: false, supports_tools: false, model_type: 'coding', thinking_effort: ['off'] },
+  'moonshotai/kimi-k3.1-pro': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm', thinking_effort: ['off', 'low', 'medium', 'high'] },
+  'qwen/qwen4-35b-a3b': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm', thinking_effort: ['off', 'low', 'medium', 'high'] }
 }
 
 function json(status, obj) {
@@ -191,12 +193,23 @@ async function apiModels(cfg) {
   } catch {}
   // 上游返回 401/403（需认证）或返回空列表时，都回退到已知免费模型
   if (!r.ok || (data.data || data.models || []).length === 0) {
-    return json(200, { data: KNOWN_FREE_MODELS })
+    return json(200, { data: KNOWN_FREE_MODELS, efforts: {} })
   }
-  const models = (data.data || data.models || [])
-    .map((m) => (typeof m === 'string' ? m : m.id))
-    .filter(Boolean)
-  return json(200, { data: models.length ? models : KNOWN_FREE_MODELS })
+  const raw = data.data || data.models || []
+  const models = raw.map((m) => (typeof m === 'string' ? m : m.id)).filter(Boolean)
+  // 保留上游模型声明的思考强度档位，供前端动态渲染滑条标签。
+  // 兼容字符串数组与对象数组两种上游格式；未声明能力的模型留空，由前端按名称推断。
+  const efforts = {}
+  raw.forEach((m) => {
+    if (!m || typeof m === 'string') return
+    const id = m.id
+    if (!id) return
+    const eff = m.thinking_effort || m.reasoning_effort ||
+      (m.capabilities && (m.capabilities.thinking_effort || m.capabilities.reasoning_effort)) ||
+      (m.metadata && (m.metadata.thinking_effort || m.metadata.reasoning_effort))
+    if (eff) efforts[id] = Array.isArray(eff) ? eff : [eff]
+  })
+  return json(200, { data: models.length ? models : KNOWN_FREE_MODELS, efforts })
 }
 
 /** 只回传非敏感信息：模型名 + 是否已配好服务端 Key + 排队模型列表 + 模型参数 */
