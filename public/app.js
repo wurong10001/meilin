@@ -9,6 +9,9 @@
 (function () {
   'use strict'
 
+  // Capture before user plugins boot so GitHub requests do not expose tokens to plugin fetch hooks.
+  var githubFetch = window.fetch.bind(window)
+
   var LS = {
     get: function (k, def) {
       try {
@@ -789,14 +792,14 @@
 
   function slideClose(id) {
     var modal = typeof id === 'string' ? $(id) : id
-    if (!modal || modal.hidden || modal.classList.contains('is-closing')) return
+    if (!modal || modal.hidden || modal.classList.contains('is-closing')) return Promise.resolve(false)
     var token = (slideTokens.get(modal) || 0) + 1
     slideTokens.set(modal, token)
     cancelSlideAnimations(modal)
     modal.classList.add('is-closing')
     var body = modal.querySelector('.modal-body')
     var mask = modal.querySelector('.modal-mask')
-    if (!body || !mask) { modal.hidden = true; return }
+    if (!body || !mask) { modal.hidden = true; return Promise.resolve(true) }
     var bodyAnimation = springAnimate(body, 0, -1, 260, 22)
     var maskAnimation = animateElement(mask, [{ opacity: 1 }, { opacity: 0 }], {
       duration: window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 1 : 170,
@@ -804,12 +807,13 @@
       fill: 'both'
     })
     modal.__slideAnimations = [bodyAnimation, maskAnimation]
-    Promise.all(modal.__slideAnimations.map(function (animation) { return animation.finished.catch(function () {}) }))
+    return Promise.all(modal.__slideAnimations.map(function (animation) { return animation.finished.catch(function () {}) }))
       .then(function () {
-        if (slideTokens.get(modal) !== token) return
+        if (slideTokens.get(modal) !== token) return false
         cancelSlideAnimations(modal)
         modal.hidden = true
         modal.classList.remove('is-closing')
+        return true
       })
   }
 
@@ -1484,15 +1488,24 @@
 
   function copyText(t) {
     if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(t).catch(function () {})
-      return
+      return navigator.clipboard.writeText(t).then(function () {
+        return true
+      }, function () {
+        return fallbackCopyText(t)
+      })
     }
+    return fallbackCopyText(t)
+  }
+
+  function fallbackCopyText(t) {
     var ta = document.createElement('textarea')
     ta.value = t
     document.body.appendChild(ta)
     ta.select()
-    try { document.execCommand('copy') } catch (e) {}
+    var copied = false
+    try { copied = document.execCommand('copy') } catch (e) {}
     document.body.removeChild(ta)
+    return copied
   }
 
   /** 把 Markdown 文本转成纯文本，去掉 # ** []() 等标记，只保留可读内容 */
@@ -2544,6 +2557,18 @@
       $('p-fetch-status').textContent = ''
     }
 
+    var nextGitHubToken = String($('s-github-token').value || '').trim()
+    var githubTokenChanged = nextGitHubToken !== String(githubToken || '')
+    githubToken = nextGitHubToken || null
+    LS.set('githubToken', nextGitHubToken)
+    if (githubTokenChanged) {
+      githubUser = null
+      githubRepos = []
+      githubCodespaces = []
+      githubUpdateAuthUI()
+      if (nextGitHubToken) toast('GitHub Token 已保存在本机浏览器')
+    }
+
     saveAll()
     applyTheme(s.theme)
     slideClose('settings-modal')
@@ -2556,6 +2581,7 @@
     $('s-model').value = s.serverModel || ''
     $('s-temp').value = typeof s.temperature === 'number' ? s.temperature : 0.7
     $('s-system').value = s.system || ''
+    $('s-github-token').value = LS.get('githubToken', '') || ''
     applyTheme(s.theme || 'system')
     state._pending = null
     $('p-models').innerHTML = ''
@@ -2684,6 +2710,361 @@
     renderPluginList()
   }
   function closePlugins() { slideClose('plugins-modal') }
+
+  /* ---------------- GitHub / Codespaces ---------------- */
+
+  var githubToken = LS.get('githubToken', '')
+  var githubUser = null
+  var githubRepos = []
+  var githubCodespaces = []
+
+  function githubSetStatus(text, isError) {
+    var status = $('github-auth-status')
+    status.textContent = text
+    status.classList.toggle('is-error', !!isError)
+  }
+
+  function githubUpdateAuthUI() {
+    var connected = !!githubToken && !!githubUser
+    $('github-setup').hidden = connected
+    $('github-dashboard').hidden = !connected
+    $('github-open-settings').hidden = connected
+    $('github-logout').hidden = !connected
+    if (connected) githubSetStatus('已连接：' + githubUser.login)
+    else githubSetStatus(githubToken ? 'Token 已保存，等待验证' : '尚未连接')
+  }
+
+  async function githubApi(path, options) {
+    var headers = new Headers(options && options.headers ? options.headers : {})
+    headers.set('Accept', 'application/vnd.github+json')
+    headers.set('Authorization', 'Bearer ' + githubToken)
+    headers.set('X-GitHub-Api-Version', '2022-11-28')
+    var init = Object.assign({}, options || {}, { headers: headers })
+    if (init.body && typeof init.body !== 'string') {
+      headers.set('Content-Type', 'application/json')
+      init.body = JSON.stringify(init.body)
+    }
+    var response = await githubFetch('https://api.github.com' + path, init)
+    var text = await response.text()
+    var data = null
+    try { data = text ? JSON.parse(text) : null } catch (e) {}
+    if (response.status === 401) {
+      var rejectedToken = githubToken
+      githubToken = null
+      githubUser = null
+      LS.set('githubToken', '')
+      var tokenField = $('s-github-token')
+      if (tokenField && String(tokenField.value || '').trim() === rejectedToken) tokenField.value = ''
+      githubUpdateAuthUI()
+    }
+    if (!response.ok) {
+      var error = new Error(data && data.message ? data.message : 'GitHub API 请求失败')
+      error.status = response.status
+      throw error
+    }
+    return data
+  }
+
+  function githubErrorText(error) {
+    if (error && error.status === 403) return 'GitHub 拒绝了请求，请确认 gh 已包含 repo、codespace 和 read:user 权限，并检查账户资格。'
+    if (error && error.status === 401) return '令牌无效或已过期，请重新从 GitHub CLI 复制令牌。'
+    if (error && (error.name === 'TypeError' || /failed to fetch/i.test(error.message || ''))) {
+      return '无法连接 GitHub，请检查网络及浏览器跨域限制。'
+    }
+    return error && error.message ? error.message : '无法连接 GitHub，请检查网络后重试。'
+  }
+
+  function githubEmpty(list, text) {
+    var empty = document.createElement('div')
+    empty.className = 'github-empty'
+    empty.textContent = text
+    list.appendChild(empty)
+  }
+
+  function renderGitHubRepos() {
+    var list = $('github-repo-list')
+    var query = String($('github-repo-search').value || '').trim().toLowerCase()
+    var repos = githubRepos.filter(function (repo) {
+      return !query || repo.full_name.toLowerCase().indexOf(query) >= 0 ||
+        String(repo.description || '').toLowerCase().indexOf(query) >= 0
+    })
+    list.textContent = ''
+    if (!repos.length) {
+      githubEmpty(list, query ? '没有匹配的仓库。' : '未找到可访问的仓库。')
+      return
+    }
+    repos.forEach(function (repo) {
+      var item = document.createElement('article')
+      item.className = 'github-repo-item'
+      var head = document.createElement('div')
+      head.className = 'github-repo-head'
+      var link = document.createElement('a')
+      link.href = repo.html_url
+      link.target = '_blank'
+      link.rel = 'noopener noreferrer'
+      link.textContent = repo.full_name
+      var visibility = document.createElement('span')
+      visibility.className = 'github-visibility'
+      visibility.textContent = repo.private ? 'Private' : 'Public'
+      head.append(link, visibility)
+      item.appendChild(head)
+      var detail = [repo.description, repo.language, repo.default_branch].filter(Boolean).join(' · ')
+      if (detail) {
+        var description = document.createElement('p')
+        description.textContent = detail
+        item.appendChild(description)
+      }
+      list.appendChild(item)
+    })
+  }
+
+  function renderGitHubRepoOptions() {
+    var select = $('github-create-repo')
+    var previous = select.value
+    select.textContent = ''
+    githubRepos.forEach(function (repo) {
+      var option = document.createElement('option')
+      option.value = repo.full_name
+      option.textContent = repo.full_name
+      select.appendChild(option)
+    })
+    if (githubRepos.some(function (repo) { return repo.full_name === previous })) select.value = previous
+    $('github-create-codespace').disabled = !githubRepos.length
+  }
+
+  function githubActionButton(label, action, callback) {
+    var button = document.createElement('button')
+    button.type = 'button'
+    button.textContent = label
+    button.onclick = callback
+    if (action === 'danger') button.classList.add('is-danger')
+    return button
+  }
+
+  function renderGitHubCodespaces() {
+    var list = $('github-codespace-list')
+    list.textContent = ''
+    if (!githubCodespaces.length) {
+      githubEmpty(list, '没有可管理的 Codespace。')
+      return
+    }
+    githubCodespaces.forEach(function (codespace) {
+      var item = document.createElement('article')
+      item.className = 'github-codespace-item'
+      var head = document.createElement('div')
+      head.className = 'github-codespace-head'
+      var name = document.createElement('strong')
+      name.textContent = codespace.display_name || codespace.name
+      var status = document.createElement('span')
+      status.className = 'github-state'
+      status.textContent = codespace.state || 'Unknown'
+      head.append(name, status)
+      item.appendChild(head)
+      var meta = document.createElement('div')
+      meta.className = 'github-codespace-meta'
+      meta.textContent = [codespace.repository && codespace.repository.full_name, codespace.machine && codespace.machine.display_name, codespace.last_used_at ? '最近使用 ' + new Date(codespace.last_used_at).toLocaleString() : ''].filter(Boolean).join(' · ')
+      item.appendChild(meta)
+
+      var actions = document.createElement('div')
+      actions.className = 'github-codespace-actions'
+      var nameArg = encodeURIComponent(codespace.name)
+      if (codespace.state === 'Shutdown') {
+        actions.appendChild(githubActionButton('启动', '', function () {
+          runGitHubCodespaceAction(nameArg, 'start')
+        }))
+      } else if (codespace.state === 'Available') {
+        actions.appendChild(githubActionButton('停止', '', function () {
+          runGitHubCodespaceAction(nameArg, 'stop')
+        }))
+      }
+      if (codespace.web_url) {
+        var web = document.createElement('a')
+        web.href = codespace.web_url
+        web.target = '_blank'
+        web.rel = 'noopener noreferrer'
+        web.textContent = '打开网页'
+        actions.appendChild(web)
+      }
+      actions.appendChild(githubActionButton('复制 SSH 命令', '', async function () {
+        var copied = await copyText('gh codespace ssh -c ' + codespace.name)
+        toast(copied ? '已复制 SSH 命令' : '复制失败，请检查浏览器剪贴板权限')
+      }))
+      actions.appendChild(githubActionButton('删除', 'danger', async function () {
+        if (!(await confirmDialog('删除 Codespace「' + (codespace.display_name || codespace.name) + '」？此操作不可撤销。'))) return
+        runGitHubCodespaceAction(nameArg, 'delete')
+      }))
+      item.appendChild(actions)
+      list.appendChild(item)
+    })
+  }
+
+  async function loadGitHubData() {
+    if (!githubToken) return
+    githubSetStatus('正在同步仓库与 Codespaces…')
+    try {
+      var results = await Promise.all([
+        githubApi('/user/repos?affiliation=owner,collaborator,organization_member&sort=updated&per_page=100'),
+        githubApi('/user/codespaces?per_page=100')
+      ])
+      githubRepos = results[0] || []
+      githubCodespaces = results[1] && results[1].codespaces || []
+      renderGitHubRepos()
+      renderGitHubRepoOptions()
+      renderGitHubCodespaces()
+      githubUpdateAuthUI()
+    } catch (error) {
+      githubSetStatus(githubErrorText(error), true)
+      toast('GitHub 同步失败：' + githubErrorText(error))
+    }
+  }
+
+  async function runGitHubCodespaceAction(name, action) {
+    githubSetStatus(action === 'delete' ? '正在删除 Codespace…' : '正在' + (action === 'start' ? '启动' : '停止') + ' Codespace…')
+    try {
+      await githubApi('/user/codespaces/' + name + (action === 'delete' ? '' : '/' + action), {
+        method: action === 'delete' ? 'DELETE' : 'POST'
+      })
+      toast(action === 'delete' ? 'Codespace 已删除' : 'Codespace 操作已提交')
+      await loadGitHubData()
+    } catch (error) {
+      githubSetStatus(githubErrorText(error), true)
+      toast('Codespace 操作失败：' + githubErrorText(error))
+    }
+  }
+
+  async function createGitHubCodespace() {
+    var fullName = $('github-create-repo').value
+    var repo = githubRepos.filter(function (item) { return item.full_name === fullName })[0]
+    if (!repo) { toast('请先选择一个仓库'); return }
+    var parts = fullName.split('/')
+    var ref = String($('github-create-ref').value || '').trim() || repo.default_branch
+    if (!ref) { toast('请为这个仓库指定 Codespace 分支'); return }
+    var body = { ref: ref }
+    githubSetStatus('正在创建 Codespace…')
+    $('github-create-codespace').disabled = true
+    try {
+      await githubApi('/repos/' + encodeURIComponent(parts[0]) + '/' + encodeURIComponent(parts[1]) + '/codespaces', {
+        method: 'POST',
+        body: body
+      })
+      $('github-create-ref').value = ''
+      toast('Codespace 创建请求已提交')
+      await loadGitHubData()
+    } catch (error) {
+      githubSetStatus(githubErrorText(error), true)
+      toast('创建 Codespace 失败：' + githubErrorText(error))
+    } finally {
+      $('github-create-codespace').disabled = !githubRepos.length
+    }
+  }
+
+  function openGitHub() {
+    githubUpdateAuthUI()
+    slideOpen('github-modal')
+    if (!githubToken) {
+      githubSetStatus('请先在侧边栏「设置 → GitHub」填写 Token 并保存。')
+      return
+    }
+    if (githubUser) {
+      loadGitHubData()
+      return
+    }
+    ensureGitHubUser().then(loadGitHubData).catch(function (error) {
+      toast('GitHub 连接失败：' + githubErrorText(error))
+    })
+  }
+
+  function closeGitHub() { slideClose('github-modal') }
+
+  function logoutGitHub() {
+    githubToken = null
+    githubUser = null
+    LS.set('githubToken', '')
+    githubRepos = []
+    githubCodespaces = []
+    $('github-repo-list').textContent = ''
+    $('github-codespace-list').textContent = ''
+    $('github-create-repo').textContent = ''
+    githubSetStatus('已退出登录')
+    githubUpdateAuthUI()
+  }
+
+  async function ensureGitHubUser() {
+    if (!githubToken) throw new Error('请先在侧边栏「设置 → GitHub」填写 Token 并保存。')
+    if (githubUser) return githubUser
+    githubSetStatus('正在验证 GitHub Token…')
+    try {
+      githubUser = await githubApi('/user')
+      githubUpdateAuthUI()
+      return githubUser
+    } catch (error) {
+      githubSetStatus(githubErrorText(error), true)
+      throw new Error(githubErrorText(error))
+    }
+  }
+
+  function validateCodespaceName(name) {
+    var value = String(name || '').trim()
+    if (!/^[A-Za-z0-9-]+$/.test(value)) throw new Error('无效的 Codespace 名称。')
+    return value
+  }
+
+  async function workbenchListCodespaces(repoFilter) {
+    await ensureGitHubUser()
+    var result = await githubApi('/user/codespaces?per_page=100')
+    return (result && result.codespaces || []).filter(function (codespace) {
+      return !repoFilter || (codespace.repository && codespace.repository.full_name === repoFilter)
+    })
+  }
+
+  async function workbenchCreateCodespace(fullName, ref) {
+    await ensureGitHubUser()
+    var match = String(fullName || '').trim().match(/^([^/\s]+)\/([^/\s]+)$/)
+    if (!match) throw new Error('仓库格式应为 owner/repository。')
+    var owner = match[1]
+    var repoName = match[2]
+    var repo = githubRepos.filter(function (item) { return item.full_name.toLowerCase() === (owner + '/' + repoName).toLowerCase() })[0]
+    if (!repo) repo = await githubApi('/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repoName))
+    var branch = String(ref || '').trim() || repo.default_branch
+    if (!branch) throw new Error('仓库没有默认分支，请使用 -b 指定分支。')
+    var codespace = await githubApi('/repos/' + encodeURIComponent(owner) + '/' + encodeURIComponent(repoName) + '/codespaces', {
+      method: 'POST',
+      body: { ref: branch }
+    })
+    if (!$('github-modal').hidden) await loadGitHubData()
+    return codespace
+  }
+
+  async function workbenchCodespaceAction(name, action) {
+    await ensureGitHubUser()
+    var codespaceName = validateCodespaceName(name)
+    if (action === 'delete' && !(await confirmDialog('删除 Codespace「' + codespaceName + '」？此操作不可撤销。'))) {
+      return { cancelled: true, name: codespaceName }
+    }
+    var data = await githubApi('/user/codespaces/' + encodeURIComponent(codespaceName) +
+      (action === 'delete' ? '' : '/' + action), {
+        method: action === 'delete' ? 'DELETE' : 'POST'
+      })
+    if (!$('github-modal').hidden) await loadGitHubData()
+    return { name: codespaceName, state: data && data.state }
+  }
+
+  async function workbenchCopyCodespaceSsh(name) {
+    var codespaceName = validateCodespaceName(name)
+    var command = 'gh codespace ssh -c ' + codespaceName
+    var copied = await copyText(command)
+    return '浏览器工作台无法建立本机 SSH 连接；' +
+      (copied ? '命令已复制' : '请手动复制此命令') + '并在本机终端运行：\n' + command
+  }
+
+  window.MeilinGitHub = {
+    listCodespaces: workbenchListCodespaces,
+    createCodespace: workbenchCreateCodespace,
+    startCodespace: function (name) { return workbenchCodespaceAction(name, 'start') },
+    stopCodespace: function (name) { return workbenchCodespaceAction(name, 'stop') },
+    deleteCodespace: function (name) { return workbenchCodespaceAction(name, 'delete') },
+    copyCodespaceSsh: workbenchCopyCodespaceSsh
+  }
 
   function renderPluginList() {
     var list = $('plugin-list')
@@ -2833,6 +3214,18 @@
     $('plugins-close').onclick = closePlugins
     $('plugins-modal').querySelector('.modal-mask').onclick = closePlugins
     $('plugin-install').onclick = installPluginFromInput
+    // GitHub / Codespaces
+    $('github-btn').onclick = openGitHub
+    $('github-close').onclick = closeGitHub
+    $('github-modal').querySelector('.modal-mask').onclick = closeGitHub
+    $('github-open-settings').onclick = function () {
+      slideClose('github-modal').then(function (closed) {
+        if (closed) openSettings()
+      })
+    }
+    $('github-logout').onclick = logoutGitHub
+    $('github-repo-search').addEventListener('input', renderGitHubRepos)
+    $('github-create-codespace').onclick = createGitHubCodespace
     $('plugin-file-btn').onclick = function () { $('plugin-file').click() }
     $('plugin-file').addEventListener('change', function () {
       var f = this.files && this.files[0]
@@ -3044,6 +3437,7 @@
       if (!$('file-modal').hidden) { closeFilePreview(); return }
       if (!$('library-modal').hidden) { closeLibrary(); return }
       if (!$('plugins-modal').hidden) { closePlugins(); return }
+      if (!$('github-modal').hidden) { closeGitHub(); return }
       if (!$('rename-modal').hidden) { $('rename-modal').hidden = true; return }
       if (!$('info-modal').hidden) {
         closeMessageInfo()

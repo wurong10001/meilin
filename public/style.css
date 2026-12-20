@@ -676,6 +676,104 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .slide-panel .plugin-add textarea { max-height: 24vh; }
 .slide-panel.is-closing { pointer-events: none; }
 
+.github-content {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px max(16px, calc((100vw - 900px) / 2));
+  overscroll-behavior: contain;
+}
+.github-section {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.github-section h3 { margin: 0; color: var(--fg); font-size: 15px; }
+.github-setup p, .github-setup small, .github-ssh-note {
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.github-setup p { margin: 6px 0 12px; }
+.github-setup label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 12px; }
+.github-auth-row, .github-section-head, .github-create-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.github-section-head input, .github-create-row input, .github-create-row select {
+  min-width: 0;
+  height: 40px;
+  padding: 0 11px;
+  color: var(--fg);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  font: inherit;
+  font-size: 13px;
+}
+.github-auth-row button, .github-create-row button { margin: 0; flex: none; }
+.github-auth-row { justify-content: space-between; min-height: 58px; border-bottom: 1px solid var(--border); }
+.github-auth-status { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.github-auth-status.is-error { color: var(--danger); }
+.github-setup[hidden], .github-dashboard[hidden], .github-auth-row [hidden] { display: none; }
+.github-section-head { justify-content: space-between; margin-bottom: 10px; }
+.github-section-head input { width: min(100%, 260px); }
+.github-list { display: grid; gap: 8px; }
+.github-repo-item, .github-codespace-item {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--bg-elevated);
+}
+.github-repo-head, .github-codespace-head { display: flex; align-items: center; gap: 8px; }
+.github-repo-head a, .github-codespace-head strong {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.github-repo-head a { text-decoration: none; }
+.github-repo-head a:hover { color: var(--accent); }
+.github-visibility, .github-state {
+  flex: none;
+  padding: 2px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.github-repo-item p, .github-codespace-meta, .github-empty {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.github-codespace-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.github-codespace-actions button, .github-codespace-actions a {
+  min-height: 32px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--fg);
+  background: var(--bg-soft);
+  font: inherit;
+  font-size: 11.5px;
+  text-decoration: none;
+  cursor: pointer;
+}
+.github-codespace-actions button:hover, .github-codespace-actions a:hover { background: var(--bg-hover); }
+.github-codespace-actions button.is-danger { color: var(--danger); }
+.github-create-row { flex-wrap: wrap; margin-bottom: 10px; }
+.github-create-row select { flex: 1 1 240px; }
+.github-create-row input { flex: 1 1 150px; }
+.github-ssh-note { padding: 10px 0 20px; margin: 0; }
+.github-ssh-note code { padding: 2px 4px; border-radius: 4px; background: var(--bg-soft); color: var(--fg); }
+
 .theme-setting {
   display: flex;
   align-items: center;

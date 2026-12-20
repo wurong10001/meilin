@@ -221,6 +221,12 @@
     '  git status [目录]       查看工作区状态',
     '  git log [目录] [条数]   最近提交记录',
     '  git remote [目录]       查看远程地址',
+    '  gh codespace list [-R owner/repo]        列出 Codespaces',
+    '  gh codespace create -r owner/repo [-b 分支]  为仓库创建 Codespace',
+    '  gh codespace start -c 名称               启动 Codespace',
+    '  gh codespace stop -c 名称                停止 Codespace',
+    '  gh codespace delete -c 名称              删除 Codespace（需确认）',
+    '  gh codespace ssh -c 名称                 复制本机 SSH 命令',
     '  clear                   清屏'
   ].join('\n')
 
@@ -456,6 +462,64 @@
     throw new Error('未知 git 子命令：' + (sub || '') + '\n可用：clone / fetch / pull / status / log / remote / hash-object')
   }
 
+  function optionValue(args, names) {
+    for (var i = 0; i < args.length; i++) {
+      if (names.indexOf(args[i]) < 0) continue
+      if (!args[i + 1] || args[i + 1].charAt(0) === '-') throw new Error('选项 ' + args[i] + ' 缺少参数')
+      return args[i + 1]
+    }
+    return null
+  }
+
+  function positionalValue(args) {
+    return args.filter(function (value, index) {
+      return value.charAt(0) !== '-' && (!index || args[index - 1].charAt(0) !== '-')
+    })[0] || null
+  }
+
+  async function cmdGitHub(args) {
+    if (args[0] !== 'codespace') throw new Error('用法：gh codespace <list|create|start|stop|delete|ssh>')
+    var sub = args[1]
+    var rest = args.slice(2)
+    var github = window.MeilinGitHub
+    if (!github) throw new Error('GitHub 功能未加载')
+
+    if (sub === 'list') {
+      var repoFilter = optionValue(rest, ['-R', '--repo'])
+      var codespaces = await github.listCodespaces(repoFilter)
+      if (!codespaces.length) return '没有可管理的 Codespace。'
+      return codespaces.map(function (item) {
+        return [item.name, item.state || 'Unknown', item.repository && item.repository.full_name || '未知仓库'].join('\t') +
+          (item.web_url ? '\n  Web: ' + item.web_url : '') +
+          '\n  SSH: gh codespace ssh -c ' + item.name
+      }).join('\n')
+    }
+
+    if (sub === 'create') {
+      var repo = optionValue(rest, ['-r', '--repo']) || positionalValue(rest)
+      var branch = optionValue(rest, ['-b', '--branch'])
+      if (!repo) throw new Error('用法：gh codespace create -r owner/repo [-b 分支]')
+      var created = await github.createCodespace(repo, branch)
+      return 'Codespace 创建请求已提交：' + (created.display_name || created.name || repo) +
+        (created.state ? ' (' + created.state + ')' : '') +
+        (created.name ? '\nSSH: gh codespace ssh -c ' + created.name : '')
+    }
+
+    if (sub === 'start' || sub === 'stop' || sub === 'delete' || sub === 'ssh') {
+      var name = optionValue(rest, ['-c', '--codespace']) || positionalValue(rest)
+      if (!name) throw new Error('用法：gh codespace ' + sub + ' -c 名称')
+      if (sub === 'ssh') return github.copyCodespaceSsh(name)
+      if (sub === 'delete') {
+        var deleted = await github.deleteCodespace(name)
+        return deleted.cancelled ? '已取消删除。' : '已删除 Codespace：' + deleted.name
+      }
+      var result = sub === 'start' ? await github.startCodespace(name) : await github.stopCodespace(name)
+      return 'Codespace ' + result.name + '：' + (result.state || (sub === 'start' ? '启动请求已提交' : '停止请求已提交'))
+    }
+
+    throw new Error('未知 Codespaces 子命令：' + (sub || '') + '\n可用：list / create / start / stop / delete / ssh')
+  }
+
   /* ---------------- 主分发 ---------------- */
 
   async function runCommand(raw) {
@@ -512,6 +576,7 @@
       return await sha1Hex(data)
     }
     if (cmd === 'git') return cmdGit(tokens.slice(1))
+    if (cmd === 'gh') return cmdGitHub(tokens.slice(1))
     if (cmd === 'clear') {
       if (outputEl) outputEl.innerHTML = ''
       return ''

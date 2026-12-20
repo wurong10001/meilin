@@ -52,6 +52,20 @@ npx wrangler dev
 
 打开 http://localhost:3000
 
+## GitHub 仓库与 Codespaces（无需 Meilin 后端）
+
+GitHub 面板直接从浏览器调用 GitHub REST API，仓库/Codespaces 浏览与管理不经过 `index.js`、Cloudflare Worker 或其他 Meilin 后端。静态页面无法可靠跨域调用 GitHub OAuth 授权端点，因此先用本机 GitHub CLI 完成登录，再把 CLI token 粘贴到 Meilin：
+
+```bash
+gh auth login
+gh auth refresh -h github.com -s codespace,read:user
+gh auth token
+```
+
+在侧边栏 **设置 → GitHub** 粘贴 `gh auth token` 的输出并保存；侧边栏 **GitHub** 面板可查看仓库、列出/创建/启动/停止/删除 Codespaces。工作模式终端也提供 `gh codespace list`、`gh codespace create -r owner/repo [-b branch]`、`gh codespace start/stop/delete -c name` 和 `gh codespace ssh -c name` 命令。SSH 命令会尝试复制本机 CLI 命令，需在已登录 GitHub CLI 的本机终端中运行，浏览器工作台不会启动远程 shell。
+
+访问令牌保存在当前浏览器的 localStorage，重开页面后仍可使用；在 GitHub 面板点“退出登录”会清除它。如需撤销 GitHub CLI 授权，运行 `gh auth logout`。CLI 的 `repo` 权限可访问私有仓库；Meilin 的插件代码在页面内运行且可访问页面存储，使用前请停用不可信插件。使用 GitHub 功能仍需浏览器能联网访问 GitHub；Meilin API/Worker 不需要配置或运行。
+
 ## 安全设计
 
 | 威胁 | 防护 |
