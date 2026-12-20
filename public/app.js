@@ -3180,7 +3180,7 @@
         '<span class="lib-meta"><span class="lib-name">' + esc(p.name) + (isSys ? ' <span class="lib-sys-badge">系统</span>' : '') + '</span>' +
         '<span class="lib-sub">' + esc(p.desc || '无描述') + '</span></span>' +
         controls +
-        '<button class="lib-more" data-pmore="' + p.id + '" title="更多" aria-label="更多操作">⋯</button>' +
+        (isSys ? '' : '<button class="lib-more" data-pmore="' + p.id + '" title="更多" aria-label="更多操作">⋯</button>') +
         '</div>'
     }).join('')
     list.querySelectorAll('[data-ptoggle]').forEach(function (cb) {
@@ -3195,21 +3195,12 @@
         var id = b.getAttribute('data-pmore')
         var p = Plugins.list().filter(function (x) { return x.id === id })[0]
         var isSys = (window.Plugins && Plugins.isSystem) ? Plugins.isSystem(id) : !!(p && p.system)
-        var actions = [
-          { icon: 'eye', label: '查看代码', fn: function () {
-              // 用预览弹窗展示源码
-              previewId = null
-              $('file-title').textContent = '插件源码：' + (p ? p.name : '')
-              $('file-view').textContent = p ? p.code : ''
-              slideOpen('file-modal')
-            } }
-        ]
-        if (!isSys) {
-          actions.push({ icon: 'trash', label: '卸载', danger: true, fn: function () {
+        if (isSys) return
+        showCtxMenu(b, [
+          { icon: 'trash', label: '卸载', danger: true, fn: function () {
               ;(async () => { if (await confirmDialog('卸载这个插件？')) { Plugins.uninstall(id); renderPluginList(); updateEntryCounts(); renderMessages() } })()
-            } })
-        }
-        showCtxMenu(b, actions)
+            } }
+        ])
       }
     })
   }
