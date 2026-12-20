@@ -25,7 +25,7 @@
 ### web-search-plugin.js
 **Web Search (MoonBit)** - 基于 MoonBit wasm 的联网搜索系统插件（AI 工具，不显示按钮）
 - 搜索逻辑：`moonbit/search/web_search.mbt` → `public/wasm/search.wasm`（请求构造 + 响应解析 + 结果归一化）
-- 网络请求：`public/net-proxy.js` 独立 JS 网络代理（同源 `/api/net-proxy/` 转发，CORS 服务可回退直连）
+- 网络请求：`public/net-proxy.js` 独立 JS 网络代理（直连优先，失败时回退同源 `/api/net-proxy/` 转发）
 - 引擎链：Firecrawl keyless → Keenable keyless → DuckDuckGo HTML，自动故障转移
 - AI 工具 `web_search`：聊天模式与工作模式均可调用，参数 `query`（必需）、`count`（可选，默认 10，最大 20）
 - 插件运行时扩展：`api.tools.register(toolDef, handler)` 可注册执行函数，由插件自己实现工具逻辑
