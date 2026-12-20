@@ -1,0 +1,6 @@
+pkgtype(kind: "executable")
+
+import {
+  "meilin/sha1/search" @lib,
+  "moonbitlang/core/env",
+}

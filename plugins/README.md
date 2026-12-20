@@ -4,9 +4,9 @@
 
 ## 系统插件（强制安装、不可删除）
 
-**本目录（`plugins/*.js`）下的所有插件都是系统插件**：页面启动时清除/覆盖流程后强制安装并保持启用，用户无法在界面上停用或卸载它们。
+**本目录（`plugins/*.js` 和 `plugins/*.ts`）下的所有插件都是系统插件**：页面启动时清除/覆盖流程后强制安装并保持启用，用户无法在界面上停用或卸载它们。
 
-- 构建：`npm run build:plugins`（会扫描 `plugins/*.js` 并生成 `public/system-plugins.js`）
+- 构建：`npm run build:plugins`（扫描 `plugins/*.js` 与 `plugins/*.ts`，TS 用 esbuild 转译，生成 `public/system-plugins.js`）
 - 运行时：`public/plugins.js` 的 `Plugins.syncSystem()` 每次启动都会把 `MEILIN_SYSTEM_PLUGINS` 写入并强制启用（`system: true`）
 - 保护：`Plugins.setEnabled` / `Plugins.uninstall` 对系统插件直接拒绝；插件列表中显示「系统」徽章与锁图标，不提供停用开关和卸载菜单
 - 新增插件：在 `plugins/` 放一个 `.js` 文件（导出 `{ name, description, init(api) }`），跑 `npm run build:plugins` 后提交 `public/system-plugins.js` 即可
@@ -22,9 +22,10 @@
 
 ## 可用插件
 
-### web-search-plugin.js
-**Web Search (MoonBit)** - 基于 MoonBit wasm 的联网搜索系统插件（AI 工具，不显示按钮）
-- 搜索逻辑：`moonbit/search/web_search.mbt` → `public/wasm/search.wasm`（请求构造 + 响应解析 + 结果归一化）
+### web-search-plugin.ts
+**Web Search (JS/TS)** - 联网搜索系统插件（AI 工具，不显示按钮）
+- 搜索逻辑全部在 `plugins/web-search-plugin.ts`（引擎链、请求构造、响应解析、故障转移），esbuild 转译进 `public/system-plugins.js`
+- MoonBit `moonbit/search/` 改为独立命令行工具 `bin/search`，不参与浏览器插件运行
 - 网络请求：`public/net-proxy.js` 独立 JS 网络代理（直连优先，失败时回退同源 `/api/net-proxy/` 转发）
 - 引擎链：Firecrawl keyless → Keenable keyless → DuckDuckGo HTML，自动故障转移
 - AI 工具 `web_search`：聊天模式与工作模式均可调用，参数 `query`（必需）、`count`（可选，默认 10，最大 20）

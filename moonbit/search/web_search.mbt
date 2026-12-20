@@ -1,26 +1,14 @@
 ///|
-/// MoonBit Web Search 插件（wasm32 插件本体）
+/// MoonBit 搜索命令行工具 —— 纯解析/请求构造核心。
 ///
-/// 实现完整的搜索插件逻辑（ModSearch 风格引擎链）：
-///   引擎 0: Firecrawl keyless（JSON 响应）
-///   引擎 1: Keenable keyless（JSON 响应）
-///   引擎 2: Local DuckDuckGo HTML（HTML 响应）
-/// 包含：工具清单、参数解析、引擎请求构造、响应解析、结果归一化、故障转移状态机。
-/// 网络由独立 JS 网络代理执行（public/net-proxy.js）；JS 侧系统插件只做翻译/兼容：
-/// 加载 wasm → 读取插件清单注册工具 → 驱动请求/响应往返。
+/// 该模块不再作为 wasm 插件在浏览器运行；浏览器插件由 plugins/*.ts (JS) 实现。
+/// 本模块提供：搜索请求构造（build_request）、响应解析（parse_json_engine /
+/// parse_ddg_html）、HTML/JSON 归一化工具，供 CLI（main.mbt）与本地批处理使用。
 ///
-/// 暴露给 JS 的 wasm 插件接口（UTF-8，Bytes 返回值 ptr-4 为 Int32 长度）：
-///   alloc(n) -> Bytes
-///   plugin_manifest() -> Bytes                插件清单（含工具定义）
-///   plugin_call_begin(tool, args_json) -> Bytes  开始一次工具调用（返回 http/error 事件）
-///   plugin_call_feed(status, body) -> Bytes      喂入网络响应（返回 http/result/error 事件）
+/// 引擎：0=Firecrawl keyless, 1=Keenable keyless, 2=DuckDuckGo HTML
+/// 字符串为 UTF-8 MoonBit String；与 JS 交互时由 CLI 层负责编码转换。
 
-const ENGINE_COUNT : Int32 = 3
-
-#export_name("alloc")
-pub fn alloc(n : Int32) -> Bytes {
-  Bytes::make(n, b'\x00')
-}
+pub const ENGINE_COUNT : Int32 = 3
 
 fn engine_name(engine : Int32) -> String {
   match engine {
@@ -335,7 +323,7 @@ fn host_of(url : String) -> String {
 }
 
 ///|
-fn build_request(engine : Int32, query : String, count : Int32) -> String {
+pub fn build_request(engine : Int32, query : String, count : Int32) -> String {
   let n = if count < 1 {
     1
   } else if count > 20 {
@@ -571,7 +559,7 @@ fn append_result(sb : StringBuilder, first : Bool, title : String, url : String,
 }
 
 ///|
-fn parse_json_engine(s : String, key : String, snippet_key : String, engine : String, limit : Int32) -> String {
+pub fn parse_json_engine(s : String, key : String, snippet_key : String, engine : String, limit : Int32) -> String {
   let (a, b) = find_array_bounds(s, key)
   if a < 0 {
     return "[]"
@@ -658,7 +646,7 @@ fn normalize_ddg_url(href : String) -> String {
 }
 
 ///|
-fn parse_ddg_html(html : String, limit : Int32) -> String {
+pub fn parse_ddg_html(html : String, limit : Int32) -> String {
   let sb = StringBuilder()
   sb.write_string("[")
   let len = html.length()
@@ -729,169 +717,3 @@ fn parse_ddg_html(html : String, limit : Int32) -> String {
   sb.to_string()
 }
 
-///|
-fn json_get_int(obj : String, key : String) -> Int32? {
-  let pat = "\"" + key + "\""
-  let len = obj.length()
-  let mut pos = 0
-  while pos < len {
-    let idx = find_from(obj, pat, pos)
-    if idx < 0 {
-      return None
-    }
-    let mut i = idx + pat.length()
-    while i < len && is_ws(obj.unsafe_char_at(i)) {
-      i = i + 1
-    }
-    if i < len && obj.unsafe_char_at(i) == ':' {
-      i = i + 1
-      while i < len && is_ws(obj.unsafe_char_at(i)) {
-        i = i + 1
-      }
-      let mut neg = false
-      if i < len && obj.unsafe_char_at(i) == '-' {
-        neg = true
-        i = i + 1
-      }
-      let mut v : Int32 = 0
-      let mut any = false
-      while i < len {
-        let c = obj.unsafe_char_at(i).to_int()
-        if c >= 48 && c <= 57 {
-          v = v * 10 + (c - 48)
-          any = true
-          i = i + 1
-        } else {
-          break
-        }
-      }
-      if any {
-        return Some(if neg {
-          -v
-        } else {
-          v
-        })
-      }
-      return None
-    }
-    pos = idx + 1
-  }
-  None
-}
-
-///|
-// 当前工具调用状态（wasm 实例内，同一时刻只驱动一个工具调用）
-let g_query : Array[String] = [""]
-let g_count : Array[Int32] = [10]
-let g_engine : Array[Int32] = [0]
-let g_attempts : Array[String] = []
-let g_active : Array[Bool] = [false]
-
-///|
-fn attempts_json() -> String {
-  let sb = StringBuilder()
-  sb.write_string("[")
-  let mut first = true
-  for a in g_attempts {
-    if !first {
-      sb.write_string(",")
-    }
-    first = false
-    sb.write_string("\"" + json_escape(a) + "\"")
-  }
-  sb.write_string("]")
-  sb.to_string()
-}
-
-///|
-fn error_envelope(msg : String) -> String {
-  "{\"type\":\"error\",\"message\":\"" + json_escape(msg) +
-  "\",\"attempts\":" + attempts_json() + "}"
-}
-
-///|
-fn next_request_envelope() -> String {
-  let engine = g_engine[0]
-  if engine >= ENGINE_COUNT {
-    g_active[0] = false
-    return error_envelope("所有搜索引擎均失败")
-  }
-  let name = engine_name(engine)
-  let spec = build_request(engine, g_query[0], g_count[0])
-  "{\"type\":\"http\",\"engine\":\"" + name + "\",\"request\":" + spec + "}"
-}
-
-///|
-fn parse_engine_response(engine : Int32, s : String, n : Int32) -> String {
-  if engine == 0 {
-    parse_json_engine(s, "web", "description", "firecrawl", n)
-  } else if engine == 1 {
-    parse_json_engine(s, "results", "snippet", "keenable", n)
-  } else if engine == 2 {
-    parse_ddg_html(s, n)
-  } else {
-    "[]"
-  }
-}
-
-#export_name("plugin_manifest")
-pub fn plugin_manifest() -> Bytes {
-  @utf8.encode("{\"id\":\"web-search\",\"name\":\"Web Search (MoonBit)\",\"description\":\"基于 MoonBit wasm 的联网搜索插件：Firecrawl → Keenable → DuckDuckGo HTML 自动故障转移；网络由独立 JS 代理执行。\",\"tools\":[{\"type\":\"function\",\"function\":{\"name\":\"web_search\",\"description\":\"联网搜索网页内容，返回结构化结果（标题、URL、摘要）。自动在 Firecrawl、Keenable、DuckDuckGo HTML 之间故障转移。\",\"parameters\":{\"type\":\"object\",\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"搜索查询词\"},\"count\":{\"type\":\"number\",\"description\":\"返回结果数量，默认 10，最大 20\"}},\"required\":[\"query\"]}}}]}")
-}
-
-#export_name("plugin_call_begin")
-pub fn plugin_call_begin(tool_name : Bytes, args_json : Bytes) -> Bytes {
-  let name = @utf8.decode_lossy(tool_name).trim_space().to_string()
-  g_attempts.clear()
-  g_active[0] = false
-  if name != "web_search" {
-    return @utf8.encode("{\"type\":\"error\",\"message\":\"未知工具：" + json_escape(name) + "\"}")
-  }
-  let args = @utf8.decode_lossy(args_json)
-  let query = get_or_empty(json_get_string(args, "query")).trim_space().to_string()
-  if query == "" {
-    return @utf8.encode("{\"type\":\"error\",\"message\":\"搜索词不能为空\"}")
-  }
-  let mut count : Int32 = 10
-  match json_get_int(args, "count") {
-    Some(c) => {
-      count = if c < 1 {
-        1
-      } else if c > 20 {
-        20
-      } else {
-        c
-      }
-    }
-    None => ()
-  }
-  g_query[0] = query
-  g_count[0] = count
-  g_engine[0] = 0
-  g_active[0] = true
-  @utf8.encode(next_request_envelope())
-}
-
-#export_name("plugin_call_feed")
-pub fn plugin_call_feed(status : Int32, body : Bytes) -> Bytes {
-  if !g_active[0] {
-    return @utf8.encode(error_envelope("当前没有进行中的搜索"))
-  }
-  let engine = g_engine[0]
-  let name = engine_name(engine)
-  let n = g_count[0]
-  if status >= 200 && status < 300 {
-    let s = @utf8.decode_lossy(body)
-    let results = parse_engine_response(engine, s, n)
-    if results != "[]" {
-      g_active[0] = false
-      return @utf8.encode("{\"type\":\"result\",\"engine\":\"" + name +
-        "\",\"results\":" + results + ",\"attempts\":" + attempts_json() + "}")
-    }
-    g_attempts.push(name + ":empty")
-  } else {
-    g_attempts.push(name + ":HTTP " + status.to_string())
-  }
-  g_engine[0] = engine + 1
-  @utf8.encode(next_request_envelope())
-}
