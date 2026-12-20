@@ -39,7 +39,7 @@
       thinkingEffort: 'medium', // 思考强度：off/low/medium/high
       libraryAuto: true,        // 自动收集 AI 回复中的代码块到资料库
       mode: 'chat',             // 模式：chat（聊天）/ workbench（工作模式：VFS + Git + 工具）
-      webSearch: false          // 聊天模式联网搜索开关（打开时强制模型调用 web_search）
+      webSearch: true           // 聊天模式联网搜索开关（默认开启，打开时强制模型调用 web_search）
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -1737,7 +1737,7 @@
     var hasWebSearch = (window.Plugins && Plugins.tools && Plugins.tools.list &&
       Plugins.tools.list().some(function (t) { return t && t.function && t.function.name === 'web_search' }))
     if (hasWebSearch) {
-      if (currentMode() === 'chat' && state.settings.webSearch === true) {
+      if (currentMode() === 'chat' && state.settings.webSearch !== false) {
         sys += '\n\n【联网搜索：已开启】用户已打开联网搜索。本次回答你必须先调用 web_search 工具检索相关信息，再基于检索结果作答，并在回答中注明信息来源。'
       } else {
         sys += '\n\n【联网搜索】你具备 web_search 工具。当问题涉及时效性信息（新闻、价格、天气、近期事件、最新政策/版本）、你不确定的事实或需要外部数据时，主动调用 web_search 检索后再回答；普通常识性对话无需搜索。'
@@ -1778,7 +1778,7 @@
     if (tools && tools.length) {
       bodyObj.tools = tools
       // 工作模式强制用工具；聊天模式若打开联网搜索开关也强制，否则由模型自行决定
-      var forceTools = currentMode() === 'workbench' || (currentMode() === 'chat' && state.settings.webSearch === true)
+      var forceTools = currentMode() === 'workbench' || (currentMode() === 'chat' && state.settings.webSearch !== false)
       bodyObj.tool_choice = forceTools ? 'required' : 'auto'
     }
 
@@ -3279,23 +3279,6 @@
       closeEffortPopover()
     })
 
-    // 联网搜索开关（聊天模式）：切换时保存状态并给出提示
-    var wsToggle = $('web-search-toggle')
-    if (wsToggle) {
-      function syncWsToggle() {
-        var on = state.settings.webSearch === true
-        wsToggle.setAttribute('aria-pressed', on ? 'true' : 'false')
-        wsToggle.title = on ? '联网搜索：已开启（点击关闭）' : '联网搜索：让 AI 搜索最新网页信息（点击开启）'
-      }
-      syncWsToggle()
-      wsToggle.onclick = function () {
-        state.settings.webSearch = state.settings.webSearch !== true
-        syncWsToggle()
-        saveAll()
-        toast(state.settings.webSearch ? '联网搜索已开启，AI 将检索网页后回答' : '联网搜索已关闭')
-      }
-    }
-
     var modeBtn = $('mode-chip')
     if (modeBtn) {
       modeBtn.onclick = function (e) {
@@ -3441,6 +3424,16 @@
         libAuto.checked = state.settings.libraryAuto !== false
         libAuto.onchange = function () {
           state.settings.libraryAuto = libAuto.checked
+          saveAll()
+        }
+      }
+      // 联网搜索开关（设置面板，带滑块动画；默认开启）
+      if (typeof state.settings.webSearch !== 'boolean') state.settings.webSearch = true
+      var wsCheck = $('s-websearch')
+      if (wsCheck) {
+        wsCheck.checked = state.settings.webSearch !== false
+        wsCheck.onchange = function () {
+          state.settings.webSearch = wsCheck.checked
           saveAll()
         }
       }

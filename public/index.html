@@ -183,10 +183,6 @@
                   </div>
                 </div>
               </div>
-              <button id="web-search-toggle" class="web-search-toggle" type="button" aria-pressed="false" aria-label="联网搜索" title="联网搜索：让 AI 搜索最新网页信息">
-                <svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6"/><path d="m13.5 13.5 4 4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
-                <span class="web-search-dot" aria-hidden="true"></span>
-              </button>
               <button id="mode-chip" class="mode-chip" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="切换模式" title="切换模式">
                 <span id="mode-chip-ico" class="mode-chip-ico" aria-hidden="true"></span>
                 <span id="mode-chip-label">聊天</span>
@@ -245,6 +241,10 @@
            <div class="theme-setting">
             <div class="theme-label"><span>自动收集代码块</span><small>AI 回复完成后，把其中的代码块自动存入资料库</small></div>
             <label class="switch"><input id="s-libauto" type="checkbox"><span class="sw-track"></span></label>
+          </div>
+          <div class="theme-setting">
+            <div class="theme-label"><span>联网搜索</span><small>聊天模式下让 AI 检索最新网页信息（打开后强制先搜索再回答）</small></div>
+            <label class="switch"><input id="s-websearch" type="checkbox"><span class="sw-track"></span></label>
           </div>
           <div class="theme-setting">
              <div class="theme-label">
