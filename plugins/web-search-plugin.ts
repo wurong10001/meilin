@@ -190,6 +190,5 @@ export default {
       }
     }
     }, execute)
-    api.toast('Web Search (JS/TS) 已加载，AI 可调用 web_search 工具')
   }
 }
