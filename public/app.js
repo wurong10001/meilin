@@ -2436,6 +2436,54 @@
     }
   }
 
+  function addManualProviderModel() {
+    var name = $('p-name').value.trim()
+    var base = $('p-base').value.trim().replace(/\/+$/, '')
+    var key = $('p-key').value.trim()
+    var model = $('p-model-id').value.trim()
+    var status = $('p-fetch-status')
+
+    if (!base || !key || !model) {
+      status.textContent = '请填写域名、令牌和模型 ID'
+      status.className = 'fetch-status err'
+      return
+    }
+    try {
+      var parsedBase = new URL(base)
+      if (parsedBase.protocol !== 'http:' && parsedBase.protocol !== 'https:') throw new Error()
+    } catch (e) {
+      status.textContent = '请输入有效的 HTTP 或 HTTPS Base URL'
+      status.className = 'fetch-status err'
+      return
+    }
+
+    var providerName = name || base.replace(/^https?:\/\//, '').split('/')[0]
+    var modelInfo = { id: model, thinking_effort: ['off', 'low', 'medium', 'high'] }
+    var provider = {
+      id: uid(),
+      name: providerName,
+      baseURL: base,
+      apiKey: key,
+      models: [modelInfo],
+      fetched: [modelInfo]
+    }
+    state._pending = null
+    state.providers.push(provider)
+    state.active = { type: 'provider', pid: provider.id, model: model }
+    saveAll()
+    $('p-name').value = ''
+    $('p-base').value = ''
+    $('p-key').value = ''
+    $('p-model-id').value = ''
+    $('p-models').innerHTML = ''
+    status.textContent = ''
+    status.className = 'fetch-status'
+    renderProviderList()
+    renderModelSelect()
+    initThinkingEffort()
+    toast('已添加第三方模型并切换到 ' + model)
+  }
+
   function renderModelChecks(list, checked) {
     var box = $('p-models')
     box.innerHTML = list
@@ -2512,6 +2560,7 @@
     state._pending = null
     $('p-models').innerHTML = ''
     $('p-fetch-status').textContent = ''
+    $('p-model-id').value = ''
     renderProviderList()
     // 思考强度滑条已移入输入框上方，这里按已存等级回填位置
     initThinkingEffort()
@@ -2829,6 +2878,7 @@
       })()
     }
     $('p-fetch').onclick = fetchProviderModels
+    $('p-add-manual').onclick = addManualProviderModel
 
     // 思考强度滑动条变化事件
     var thinkingSlider = $('s-thinking')
@@ -3026,7 +3076,6 @@
   }
 
   function boot() {
-    if (window.BootLoader) window.BootLoader.status('正在恢复本地对话…')
     try {
       applyTheme(state.settings.theme || 'system')
       bind()
@@ -3056,10 +3105,8 @@
       applyMode()
     } catch (e) {
       console.error('Meilin 启动失败', e)
-      if (window.BootLoader) window.BootLoader.fail('界面初始化失败，正在继续打开…')
       return
     }
-    if (window.BootLoader) window.BootLoader.status('正在连接模型服务…')
     Promise.all([refreshServerStatus(), refreshFreeModels()]).then(function () {
       if (!state.active || (!state.active.model && state.active.type === 'server')) {
         state.active = { type: 'server', model: state.settings.serverModel || state.serverConfig.model || '' }
@@ -3067,10 +3114,8 @@
       renderModelSelect()
       // 模型列表加载完，档位可能变化，再回填一次
       initThinkingEffort()
-      if (window.BootLoader) window.BootLoader.done()
     }).catch(function (e) {
       console.error('Meilin 服务初始化失败', e)
-      if (window.BootLoader) window.BootLoader.fail('部分服务暂不可用，仍可继续使用')
     })
     inputEl.focus()
   }

@@ -1,6 +1,6 @@
 # ChatGPT Web UI 结构参考（Android Edge · 手机竖屏 1080×2156）
 
-来源：adb uiautomator dump + mcp phone screen（2026-12-16，已登录 wurong wang 免费版）
+来源：adb uiautomator dump + mcp phone screen（2026-12-16，已登录账户）
 原始 XML：docs/chatgpt-ui.xml（侧边栏展开）、docs/chatgpt-main.xml
 
 ## 一、顶部栏（Top Bar，y≈100-200）
@@ -73,7 +73,7 @@
 ### 底部账户区
 | 元素 | 类型 | 位置(x,y) | 说明 |
 |---|---|---|---|
-| wurong wang免费版 | 按钮 | 14,1767~495,1905 | 账户信息 |
+| 账户名称 | 按钮 | 14,1767~495,1905 | 账户信息 |
 | 升级订阅 | 按钮 | 514,1778~714,1894 | 升级入口 |
 
 ## 五、可借鉴的布局要点（用于 Meilin 复刻）

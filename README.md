@@ -2,7 +2,7 @@
 
 [![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/wurong10001/meilin)
 
-ChatGPT 风格的 AI 聊天网页。纯静态前端 + Cloudflare Worker 服务端代理。
+现代化的 AI 聊天网页。纯静态前端 + Cloudflare Worker 服务端代理。
 
 > 点上面的按钮可一键部署到你自己的 Cloudflare 账户（需要公开仓库或你有权限的仓库；本仓库是私有的，请先 Fork 或自建公开仓库）。
 
