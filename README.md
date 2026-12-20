@@ -66,6 +66,12 @@ gh auth token
 
 访问令牌保存在当前浏览器的 localStorage，重开页面后仍可使用；在 GitHub 面板点“退出登录”会清除它。如需撤销 GitHub CLI 授权，运行 `gh auth logout`。CLI 的 `repo` 权限可访问私有仓库；Meilin 的插件代码在页面内运行且可访问页面存储，使用前请停用不可信插件。使用 GitHub 功能仍需浏览器能联网访问 GitHub；Meilin API/Worker 不需要配置或运行。
 
+## 插件与系统插件
+
+- **用户插件**：在页面「插件」面板粘贴 JS 或选择 `.js` 文件安装，可在插件列表中启用/停用/卸载。
+- **系统插件**：仓库 `plugins/*.js` 下的插件都是系统插件。运行 `npm run build:plugins` 会把它们打包进 `public/system-plugins.js`；页面启动时强制安装并保持启用，插件列表显示「系统」标签和锁图标，不提供停用开关与卸载菜单；运行时 `Plugins.setEnabled` / `Plugins.uninstall` 也会拒绝操作系统插件。
+- 新增系统插件：在 `plugins/` 放入 `.js` 文件后执行 `npm run build:plugins`，再提交生成的 `public/system-plugins.js`。
+
 ## 安全设计
 
 | 威胁 | 防护 |

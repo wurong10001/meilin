@@ -2,13 +2,23 @@
 
 本目录存放可直接安装的插件代码（`.js` 文件）。
 
-## 安装方法
+## 系统插件（强制安装、不可删除）
+
+**本目录（`plugins/*.js`）下的所有插件都是系统插件**：页面启动时清除/覆盖流程后强制安装并保持启用，用户无法在界面上停用或卸载它们。
+
+- 构建：`npm run build:plugins`（会扫描 `plugins/*.js` 并生成 `public/system-plugins.js`）
+- 运行时：`public/plugins.js` 的 `Plugins.syncSystem()` 每次启动都会把 `MEILIN_SYSTEM_PLUGINS` 写入并强制启用（`system: true`）
+- 保护：`Plugins.setEnabled` / `Plugins.uninstall` 对系统插件直接拒绝；插件列表中显示「系统」徽章与锁图标，不提供停用开关和卸载菜单
+- 新增插件：在 `plugins/` 放一个 `.js` 文件（导出 `{ name, description, init(api) }`），跑 `npm run build:plugins` 后提交 `public/system-plugins.js` 即可
+
+## 用户插件（界面手动导入）
 
 1. 打开 Meilin 页面
-2. 点击右侧边栏的「插件」图标（拼图块）
-3. 点击「安装插件」
-4. 复制下方插件代码粘贴到代码框，或点击「从文件选择」上传 `.js` 文件
-5. 点击「安装」
+2. 点击侧边栏的「插件」图标
+3. 粘贴插件 JS 代码或选择 `.js` 文件
+4. 点击「安装」
+
+用户插件可在插件列表中切换启用/停用或卸载。
 
 ## 可用插件
 

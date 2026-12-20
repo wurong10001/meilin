@@ -24,10 +24,64 @@
   var composerButtons = []
   var messageActions = []
 
+  /* 系统插件（来自仓库 plugins/ 目录，由 public/system-plugins.js 注入）
+   * 启动时强制安装并保持启用，运行时拒绝停用/卸载，UI 也不提供删除入口。 */
+  var SYSTEM_PREFIX = 'sys:'
+
+  function systemDefs() {
+    var arr = (typeof globalThis !== 'undefined' && globalThis.MEILIN_SYSTEM_PLUGINS) || []
+    return Array.isArray(arr) ? arr : []
+  }
+  function systemEntryId(def) {
+    return SYSTEM_PREFIX + (def && (def.id || def.name) || '')
+  }
+  function isSystemEntry(p) {
+    return !!(p && (p.system === true || String(p.id || '').indexOf(SYSTEM_PREFIX) === 0))
+  }
+
   var Plugins = {
     list: function () { return lsGet() },
     count: function () { return lsGet().length },
     enabledCount: function () { return lsGet().filter(function (p) { return p.enabled }).length },
+    /** 是否为系统插件（强制安装、不可停用/卸载） */
+    isSystem: function (id) {
+      var p = lsGet().filter(function (x) { return x.id === id })[0]
+      return isSystemEntry(p)
+    },
+    /** 将仓库内置的系统插件同步进本地存储（强制启用；已移除的系统插件清理掉） */
+    syncSystem: function () {
+      var list = lsGet()
+      var defs = systemDefs()
+      var known = {}
+      var systemCodes = {}
+      var next = []
+      defs.forEach(function (def, index) {
+        var id = systemEntryId(def)
+        if (known[id]) return
+        known[id] = true
+        if (def.code) systemCodes[String(def.code).trim()] = true
+        var old = list.filter(function (p) { return p.id === id })[0]
+        next.push({
+          id: id,
+          name: def.name || (old && old.name) || def.id || '系统插件',
+          desc: def.desc || (old && old.desc) || '',
+          code: String(def.code || ''),
+          enabled: true,
+          system: true,
+          at: (old && old.at) || Date.now() + index
+        })
+      })
+      list.forEach(function (p) {
+        if (known[p.id]) return
+        // 以前是系统插件但现在仓库里已不存在：移除；用户插件保留
+        if (isSystemEntry(p)) return
+        // 与系统插件源码相同的旧手动安装版本：移除，避免重复加载
+        if (systemCodes[String(p.code || '').trim()]) return
+        next.push(p)
+      })
+      lsSet(next)
+      return next
+    },
 
     /** 插件注册的工具（供模型调用） */
     tools: {
@@ -70,7 +124,7 @@
       m = code.match(/@(?:description|desc)\s+([^\n*]+)/)
       if (!desc && m) desc = m[1].trim()
       if (!name) name = '插件 ' + new Date().toLocaleDateString()
-      var p = { id: uid(), name: name, desc: desc, code: code, enabled: true, at: Date.now() }
+      var p = { id: uid(), name: name, desc: desc, code: code, enabled: true, system: false, at: Date.now() }
       // 先试运行，出错不落盘
       var r = Plugins._run(p)
       if (!r.ok) return { ok: false, error: r.error }
@@ -79,14 +133,25 @@
     },
 
     uninstall: function (id) {
+      var list = lsGet()
+      var target = list.filter(function (x) { return x.id === id })[0]
+      if (isSystemEntry(target)) return false // 系统插件禁止卸载
       Plugins._detach(id)
-      lsSet(lsGet().filter(function (p) { return p.id !== id }))
+      lsSet(list.filter(function (p) { return p.id !== id }))
+      return true
     },
 
     setEnabled: function (id, on) {
       var list = lsGet()
       var p = list.filter(function (x) { return x.id === id })[0]
       if (!p) return false
+      if (isSystemEntry(p)) {
+        // 系统插件强制保持启用，忽略停用请求
+        p.enabled = true
+        p.system = true
+        lsSet(list)
+        return false
+      }
       p.enabled = !!on
       lsSet(list)
       Plugins._detach(id)
@@ -94,10 +159,11 @@
       return true
     },
 
-    /** 启动时加载全部启用的插件 */
+    /** 启动时加载全部启用的插件（先强制同步系统插件） */
     boot: function () {
+      Plugins.syncSystem()
       Plugins._detachAll()
-      lsGet().forEach(function (p) { if (p.enabled) Plugins._run(p) })
+      lsGet().forEach(function (p) { if (p.enabled || isSystemEntry(p)) Plugins._run(p) })
     },
 
     /** 宿主触发钩子：assistantDone / beforeSend / messageRender */

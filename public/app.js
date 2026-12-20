@@ -64,6 +64,7 @@
     text: '<path d="M4 6V4h16v2M12 4v16M8 20h8"/>',
     puzzle: '<path d="M19 13h-2a2 2 0 1 0-2-2V9a2 2 0 0 0-2-2h-2V5a2 2 0 1 0-4 0v2H5a2 2 0 0 0-2 2v2h2a2 2 0 1 1 0 4H3v2a2 2 0 0 0 2 2h2v-2a2 2 0 1 1 4 0v2h2a2 2 0 0 0 2-2v-2h2a2 2 0 1 0 2-2Z"/>',
     pause: '<rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/>',
+    lock: '<rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>',
     chat: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
    terminal: '<path d="m4 17 6-6-6-6"/><path d="M12 19h8"/>'
  }
@@ -3170,11 +3171,15 @@
       return
     }
     list.innerHTML = items.map(function (p) {
-      return '<div class="lib-item plug" data-pid="' + p.id + '">' +
+      var isSys = (window.Plugins && Plugins.isSystem) ? Plugins.isSystem(p.id) : !!p.system
+      var controls = isSys
+        ? '<span class="lib-sys-lock" title="系统插件：强制启用，不可停用或卸载" aria-label="系统插件，已强制启用">' + svgIcon('lock', 'lib-icon-svg') + '</span>'
+        : '<label class="switch" title="' + (p.enabled ? '停用' : '启用') + '"><input type="checkbox" data-ptoggle="' + p.id + '"' + (p.enabled ? ' checked' : '') + '><span class="sw-track"></span></label>'
+      return '<div class="lib-item plug' + (isSys ? ' is-system' : '') + '" data-pid="' + p.id + '">' +
         '<span class="lib-ico">' + svgIcon(p.enabled ? 'puzzle' : 'pause', 'lib-icon-svg') + '</span>' +
-        '<span class="lib-meta"><span class="lib-name">' + esc(p.name) + '</span>' +
+        '<span class="lib-meta"><span class="lib-name">' + esc(p.name) + (isSys ? ' <span class="lib-sys-badge">系统</span>' : '') + '</span>' +
         '<span class="lib-sub">' + esc(p.desc || '无描述') + '</span></span>' +
-        '<label class="switch" title="' + (p.enabled ? '停用' : '启用') + '"><input type="checkbox" data-ptoggle="' + p.id + '"' + (p.enabled ? ' checked' : '') + '><span class="sw-track"></span></label>' +
+        controls +
         '<button class="lib-more" data-pmore="' + p.id + '" title="更多" aria-label="更多操作">⋯</button>' +
         '</div>'
     }).join('')
@@ -3189,18 +3194,22 @@
         e.stopPropagation()
         var id = b.getAttribute('data-pmore')
         var p = Plugins.list().filter(function (x) { return x.id === id })[0]
-        showCtxMenu(b, [
+        var isSys = (window.Plugins && Plugins.isSystem) ? Plugins.isSystem(id) : !!(p && p.system)
+        var actions = [
           { icon: 'eye', label: '查看代码', fn: function () {
               // 用预览弹窗展示源码
               previewId = null
               $('file-title').textContent = '插件源码：' + (p ? p.name : '')
               $('file-view').textContent = p ? p.code : ''
               slideOpen('file-modal')
-            } },
-          { icon: 'trash', label: '卸载', danger: true, fn: function () {
-              ;(async () => { if (await confirmDialog('卸载这个插件？')) { Plugins.uninstall(id); renderPluginList(); updateEntryCounts(); renderMessages() } })()
             } }
-        ])
+        ]
+        if (!isSys) {
+          actions.push({ icon: 'trash', label: '卸载', danger: true, fn: function () {
+              ;(async () => { if (await confirmDialog('卸载这个插件？')) { Plugins.uninstall(id); renderPluginList(); updateEntryCounts(); renderMessages() } })()
+            } })
+        }
+        showCtxMenu(b, actions)
       }
     })
   }

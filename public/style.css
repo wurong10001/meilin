@@ -1918,6 +1918,17 @@ pre.code {
   padding: 10px 10px; border-radius: 12px; cursor: pointer;
 }
 .lib-item:hover { background: var(--bg-hover); }
+.lib-item.is-system { cursor: default; }
+.lib-sys-badge {
+  display: inline-block; margin-left: 6px; padding: 1px 6px; vertical-align: 1px;
+  font-size: 10.5px; line-height: 16px; color: var(--accent);
+  border: 1px solid var(--accent); border-radius: 999px; opacity: .85;
+}
+.lib-sys-lock {
+  flex: none; display: grid; place-items: center; width: 32px; height: 32px;
+  color: var(--muted); opacity: .75;
+}
+.lib-sys-lock .lib-icon-svg { width: 15px; height: 15px; }
 .lib-ico { display: grid; place-items: center; flex: none; width: 24px; color: var(--muted); }
 .lib-icon-svg { width: 19px; height: 19px; }
 .lib-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
