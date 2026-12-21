@@ -108,9 +108,10 @@ async function apiChat(request, cfg) {
   }
   // 渠道判定：显式 channel='nim'，或模型命中排队模型固定列表，或模型名匹配已知 NIM 提供商前缀
   const modelName = payload?.model || ''
+  const nimModel = modelName.startsWith('nim:') ? modelName.slice(4) : modelName
   const isNim = payload?.channel === 'nim'
-    || NIM_MODELS.includes(modelName)
-    || /^(nvidia\/|moonshotai\/|google\/|qwen\/|minimaxai\/|z-ai\/|stepfun-ai\/|thinkingmachines\/|bigcode\/|poolside\/)/.test(modelName)
+    || NIM_MODELS.includes(nimModel)
+    || /^(nvidia\/|moonshotai\/|google\/|qwen\/|minimaxai\/|z-ai\/|stepfun-ai\/|thinkingmachines\/|bigcode\/|poolside\/)/.test(nimModel)
   if (isNim && !cfg.nimKey) {
     return json(500, { error: { message: '服务器还没配置排队模型 KEY：请在 .env 或 Worker 变量里添加 nim-key。' } })
   }
@@ -119,7 +120,7 @@ async function apiChat(request, cfg) {
   }
 
   const body = {
-    model: payload.model || (isNim ? NIM_MODELS[0] : cfg.model),
+    model: isNim ? (nimModel || NIM_MODELS[0]) : (payload.model || cfg.model),
     messages,
     temperature: typeof payload.temperature === 'number' ? payload.temperature : 0.7,
     stream: true
