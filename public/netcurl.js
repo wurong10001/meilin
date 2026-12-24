@@ -127,7 +127,7 @@
     var proxy = root.MeilinNetProxy
     if (!proxy || typeof proxy.request !== 'function') {
       h.status = 0
-      h.body = '网络代理未加载（缺少 /net-proxy.js）'
+      h.body = '网络层未加载（缺少 /net-proxy.js）'
       return Promise.reject(new Error(h.body))
     }
     return proxy.request({
