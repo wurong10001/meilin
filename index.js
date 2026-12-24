@@ -54,7 +54,9 @@ const NIM_MODELS = [
 const MODEL_PARAMS = {
   'poolside/laguna-xs-2.1': { context_window: 262144, max_output_tokens: 8192, supports_thinking: false, supports_tools: false, model_type: 'coding', thinking_effort: ['off'] },
   'moonshotai/kimi-k3.1-pro': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm', thinking_effort: ['off', 'low', 'medium', 'high'] },
-  'qwen/qwen4-35b-a3b': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm', thinking_effort: ['off', 'low', 'medium', 'high'] }
+  'qwen/qwen4-35b-a3b': { context_window: 1048576, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, model_type: 'vlm', thinking_effort: ['off', 'low', 'medium', 'high'] },
+  // DeepSeek 系（含免费兜底模型）使用 none/low/high/max 这套推理档位
+  'deepseek-v4.1-flash-1214-free': { context_window: 128000, max_output_tokens: 8192, supports_thinking: true, supports_tools: true, thinking_effort: ['none', 'low', 'high', 'max'] }
 }
 
 function json(status, obj) {

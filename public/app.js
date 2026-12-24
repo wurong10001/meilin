@@ -1449,6 +1449,8 @@
       }
       sel.value = modelValue(state.active)
       saveAll()
+      // 回落到的模型可能与之前的思考强度档位不同，同步刷新滑条
+      initThinkingEffort()
     }
     renderModelPickerOptions()
   }
@@ -1475,7 +1477,9 @@
   function normalizeEffortList(values) {
     if (typeof values === 'string') values = values.split(/[,\s]+/)
     if (!Array.isArray(values)) return null
-    var supported = values.map(function (value) { return String(value || '').toLowerCase().trim() })
+    var supported = values.map(function (value) {
+      return String(value || '').toLowerCase().trim().replace(/^['"]+|['"]+$/g, '')
+    })
       .filter(function (value, index, list) {
         return /^(off|none|minimal|low|medium|high|xhigh|max)$/.test(value) && list.indexOf(value) === index
       })
@@ -1489,7 +1493,9 @@
   function inferModelEfforts(active) {
     var model = String(active && active.model || '').toLowerCase()
     if (/(^|\/)(o[134](?:-|$)|gpt-5(?:-|$))/.test(model) ||
-      /(^|\/)deepseek-r[0-9]|(^|\/)deepseek-reasoner|reasoning/.test(model)) {
+      /(^|\/)deepseek|(^|\/)reasoning/.test(model)) {
+      // DeepSeek（deepseek-chat / deepseek-reasoner / deepseek-v4* 等）与
+      // OpenAI o1/o3/gpt-5 系列都使用 none/low/high/max 这套推理档位
       return REASONING_EFFORTS.slice()
     }
     return DEFAULT_THINKING_EFFORTS.slice()
@@ -1696,6 +1702,8 @@
       freeLabel.style.display = state.freeModels.length ? '' : 'none'
     }
     renderModelSelect()
+    // 上游声明的思考强度档位可能变化（state.freeModelEfforts），同步刷新滑条
+    initThinkingEffort()
     // 同步设置里的 datalist
     var dl = $('model-options')
     if (dl) dl.innerHTML = (state.freeModels || []).map(function (m) { return '<option value="' + esc(m) + '">' }).join('')
@@ -1824,7 +1832,15 @@
 
   function extractEffortListFromError(error) {
     var text = String(error && (error.body || error.message) || '')
-    var match = text.match(/(?:reasoning_effort|thinking_effort)\s+must\s+be\s+one\s+of\s*:\s*([a-z0-9_,\s-]+)/i)
+    // 兼容两种上游报错格式：
+    //   ... thinking_effort must be one of: off, low, high, max
+    //   Supported values are: none, low, high, max（DeepSeek 风格，字段名可能不在同一句）
+    var re = /(?:reasoning_effort|thinking_effort)[\s\S]{0,120}?(?:must\s+be\s+one\s+of|supported\s+values\s+(?:are|include)|allowed\s+values\s*(?:are|include)?)\s*[:：]?\s*([a-z0-9_'",\s-]+)/i
+    var match = text.match(re)
+    if (!match) {
+      // 字段名不在报错里时，退一步只认“Supported values are: ...”这类整句
+      match = text.match(/(?:supported|allowed)\s+values\s+(?:are|include)\s*[:：]?\s*([a-z0-9_'",\s-]+)/i)
+    }
     if (!match) return null
     return normalizeEffortList(match[1].split(/[\s,]+/))
   }
@@ -2338,6 +2354,8 @@
           saveAll()
           renderProviderList()
           renderModelSelect()
+          // 当前模型可能已被删除回落，同步刷新思考强度滑条
+          initThinkingEffort()
           toast('已删除')
         })()
         return
@@ -2521,6 +2539,8 @@
     slideClose('settings-modal')
     renderProviderList()
     renderModelSelect()
+    // 新接入/删除提供商都可能改变当前模型，刷新思考强度滑条
+    initThinkingEffort()
   }
 
   function openSettings() {
