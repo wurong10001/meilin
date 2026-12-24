@@ -23,6 +23,7 @@
       })()
     </script>
     <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/vendor/xterm/xterm.css" />
     <link rel="stylesheet" href="/widget.css" />
     <!-- KaTeX 数学公式渲染 -->
     <link rel="stylesheet" href="/katex/katex.min.css" onerror="window.__katexCssFailed = true" />
@@ -414,7 +415,7 @@
             <button id="terminal-close" class="btn-icon" type="button" aria-label="关闭终端">✕</button>
           </div>
         </header>
-        <div id="wb-output" class="wb-output" role="log" aria-live="polite"></div>
+        <div id="wb-terminal" class="wb-terminal" role="log" aria-live="polite"></div>
         <form id="terminal-form" class="terminal-input-row" autocomplete="off">
           <span class="terminal-prompt" aria-hidden="true">&gt;</span>
           <input id="terminal-input" class="terminal-input" type="text" placeholder="输入命令，如 help、ls、git clone …" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="终端命令输入" />
@@ -481,6 +482,8 @@
     <script src="/net-proxy.js"></script>
     <script src="/netcurl.js"></script>
     <script src="/plugins.js"></script>
+    <script src="/vendor/xterm/xterm.js"></script>
+    <script src="/vendor/xterm/xterm-addon-fit.js"></script>
     <script src="/vendor/workbench.js"></script>
     <script src="/workspace.js"></script>
     <script src="/app.js"></script>

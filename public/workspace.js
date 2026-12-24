@@ -23,7 +23,6 @@
   var pfs = null
   var cwd = ROOT
   var initPromise = null
-  var outputEl = null
   var pathEl = null
   var welcomeShown = false
   var history = []
@@ -37,40 +36,100 @@
     if (pathEl) pathEl.textContent = cwd
   }
 
+  /* ---------------- 终端画面（xterm.js 渲染） ---------------- */
+  var term = null
+  var fitAddon = null
+
+  function termColors() {
+    // 从主题变量取前景/提示色，落到 xterm theme
+    var css = null
+    try { css = getComputedStyle(document.documentElement) } catch (e) {}
+    function pick(name, fallback) {
+      var v = css ? css.getPropertyValue(name).trim() : ''
+      return v || fallback
+    }
+    return {
+      fg: pick('--fg', '#e8e8e8'),
+      accent: pick('--accent', '#4da3ff'),
+      muted: pick('--muted', '#9a9a9a'),
+      danger: pick('--danger', '#ff6b6b')
+    }
+  }
+
+  function ensureTerm() {
+    if (term) return term
+    var host = byId('wb-terminal')
+    if (!host || !window.Terminal) return null
+    var c = termColors()
+    term = new window.Terminal({
+      convertEol: true,
+      disableStdin: true,
+      allowTransparency: true,
+      scrollback: 3000,
+      fontSize: 13,
+      lineHeight: 1.35,
+      fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace",
+      cursorBlink: false,
+      theme: {
+        background: 'rgba(0,0,0,0)',
+        foreground: c.fg,
+        cursor: 'rgba(0,0,0,0)',
+        selectionBackground: c.accent
+      }
+    })
+    if (window.FitAddon) {
+      fitAddon = new window.FitAddon()
+      term.loadAddon(fitAddon)
+    }
+    term.open(host)
+    return term
+  }
+
+  function fitTerm() {
+    try {
+      if (fitAddon && term && term.element) fitAddon.fit()
+    } catch (e) {}
+  }
+
+  // 旧代码用 wb-* cls 名区分颜色，这里翻成 ANSI 转义
+  var CLS_ANSI = {
+    'wb-err': '\u001b[31m',
+    'wb-dim': '\u001b[90m',
+    'wb-title': '\u001b[1m',
+    'wb-cmd': '',
+    'wb-prompt': ''
+  }
+
   function line(text, cls) {
-    if (!outputEl) return
-    var div = document.createElement('div')
-    div.className = 'wb-line' + (cls ? ' ' + cls : '')
-    div.textContent = text == null ? '' : String(text)
-    outputEl.appendChild(div)
-    // 输出行数上限，避免长时间使用后 DOM 无限增长
-    while (outputEl.children.length > 600) outputEl.removeChild(outputEl.firstChild)
-    outputEl.scrollTop = outputEl.scrollHeight
+    if (!term) return
+    var s = String(text == null ? '' : text)
+    var ansi = CLS_ANSI[cls || ''] || ''
+    var c = termColors()
+    if (cls === 'wb-cmd') return // 命令回显由 showCommand 统一输出
+    if (term) {
+      var out = ansi ? ansi + s + '\u001b[0m' : s
+      term.write(out + '\r\n')
+    }
   }
 
   function printLines(text) {
-    String(text == null ? '' : text).split('\n').forEach(function (l) { line(l) })
+    if (!term) return
+    var s = String(text == null ? '' : text)
+    if (s === '') { term.write('\r\n'); return }
+    term.write(s + '\r\n')
   }
 
   function showCommand(text) {
-    if (!outputEl) return
-    var div = document.createElement('div')
-    div.className = 'wb-line wb-cmd'
-    var prompt = document.createElement('span')
-    prompt.className = 'wb-prompt'
-    prompt.textContent = cwd + ' >'
-    div.appendChild(prompt)
-    var span = document.createElement('span')
-    span.className = 'wb-cmd-text'
-    span.textContent = ' ' + text
-    div.appendChild(span)
-    outputEl.appendChild(div)
-    outputEl.scrollTop = outputEl.scrollHeight
+    if (!term) return
+    var c = termColors()
+    term.write('\r\n' + '\u001b[1;36m' + cwd + ' >\u001b[0m ' + String(text) + '\r\n')
   }
 
   function welcome() {
-    line('meilin 工作模式 · 虚拟文件系统 /workspace（IndexedDB 本地持久化）', 'wb-title')
-    line('输入 help 查看命令；当前为工作模式，聊天记录不受影响。', 'wb-dim')
+    if (!term) return
+    var c = termColors()
+    term.write('\r\n\u001b[1m' + 'meilin 工作模式 · 虚拟文件系统 /workspace（IndexedDB 本地持久化）' + '\u001b[0m\r\n')
+    term.write('\u001b[90m输入 help 查看命令；支持管道 |、重定向 < > >> 2>、$ 变量与 && || 链式执行。\u001b[0m\r\n')
   }
 
   function ensureInit() {
@@ -84,10 +143,11 @@
         var st = await pfs.stat(ROOT)
         cwd = st.isDirectory() ? ROOT : '/'
       } catch (e) { cwd = '/' }
-      outputEl = byId('wb-output')
+      ensureTerm()
       pathEl = byId('wb-path')
       bindDom()
       syncPath()
+      fitTerm()
       return api
     })()
     return initPromise
@@ -98,9 +158,15 @@
     domBound = true
     var clearBtn = byId('wb-clear')
     if (clearBtn) clearBtn.onclick = function () {
-      if (outputEl) outputEl.innerHTML = ''
+      if (term) term.clear()
       line('已清屏。输入 help 查看命令。', 'wb-dim')
     }
+    // 面板尺寸变化（侧滑动画、横竖屏、窗口缩放）后重算 xterm 行列
+    var fitTimer = null
+    window.addEventListener('resize', function () {
+      if (fitTimer) clearTimeout(fitTimer)
+      fitTimer = setTimeout(fitTerm, 120)
+    })
   }
 
   /* ---------------- 路径工具 ---------------- */
@@ -587,7 +653,7 @@
     if (cmd === 'git') return cmdGit(tokens.slice(1))
     if (cmd === 'gh') return cmdGitHub(tokens.slice(1))
     if (cmd === 'clear') {
-      if (outputEl) outputEl.innerHTML = ''
+      if (term) term.clear()
       return ''
     }
     throw new Error('未知命令：' + cmd + '（输入 help 查看可用命令）')
@@ -825,7 +891,7 @@
     if (cmd === 'git') return cmdGit(args)
     if (cmd === 'gh') return cmdGitHub(args)
     if (cmd === 'clear') {
-      if (outputEl) outputEl.innerHTML = ''
+      if (term) term.clear()
       return ''
     }
     throw new Error('未知命令：' + cmd + '（输入 help 查看可用命令）')
@@ -964,7 +1030,8 @@
       }
       return false
     },
-    clear: function () { if (outputEl) outputEl.innerHTML = '' },
+    clear: function () { if (term) term.clear() },
+    fit: function () { fitTerm() },
     cwd: function () { return cwd },
     /* ---- 供 AI 工具调用（工作模式）使用的结构化接口 ---- */
     ensure: function () { return ensureInit() },

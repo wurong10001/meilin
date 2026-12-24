@@ -386,6 +386,11 @@
     if (!panel) return
     terminalPanelOpen = show
     if (show) {
+      // 面板可见后让 xterm 重算行列（动画期间再补一次）
+      if (window.Workspace && window.Workspace.fit) {
+        requestAnimationFrame(function () { window.Workspace.fit() })
+        setTimeout(function () { window.Workspace.fit() }, 420)
+      }
       if (animate) { slideOpen(panel); return }
       slideTokens.set(panel, (slideTokens.get(panel) || 0) + 1)
       cancelSlideAnimations(panel)
@@ -393,6 +398,11 @@
       panel.classList.remove('is-closing')
       var body = panel.querySelector('.modal-body')
       if (body) body.style.transform = ''
+      // 面板可见后让 xterm 重算行列（动画期间再补一次）
+      if (window.Workspace && window.Workspace.fit) {
+        requestAnimationFrame(function () { window.Workspace.fit() })
+        setTimeout(function () { window.Workspace.fit() }, 420)
+      }
     } else {
       if (animate) { slideClose(panel); return }
       slideTokens.set(panel, (slideTokens.get(panel) || 0) + 1)
