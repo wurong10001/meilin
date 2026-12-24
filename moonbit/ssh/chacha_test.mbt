@@ -57,3 +57,21 @@ test "poly1305 RFC 8439 §2.5.2" {
   let tag = @ssh.poly1305(key, msg_fa, 0, msg.length())
   inspect(@ssh.hex_of(tag), content="a8061dc1305136c6c22b8baf0c0127a9")
 }
+
+///|
+test "chacha20 seq3 nonce 会话对照" {
+  // 真实会话数据：header key、seq=3、counter=0
+  let key = @ssh.from_hex("c7ffbd2f988f54c4f80021d7ce74655f7b26d1bcf7f98070026605a2333046ac")
+  let nonce = @ssh.from_hex("000000000000000000000003")
+  let block : FixedArray[Byte] = FixedArray::make(64, b'\x00')
+  @ssh.chacha20_block(key, 0, nonce, block, 0)
+  inspect(@ssh.hex_of_fa(block, 64), content=
+    "84a56f5e86ae48b21b60af53f6a0734cff22ef491c099f6d5c56a4ed922f5e12576aaa0b77aac4231a782803ddfee817884f2d158cc5cfa83607b825ae69a85c")
+}
+
+///|
+test "nonce_for seq=3" {
+  let nonce : FixedArray[Byte] = FixedArray::make(12, b'\x00')
+  @ssh.nonce_for(3, nonce)
+  inspect(@ssh.hex_of_fa(nonce, 12), content="000000000000000000000003")
+}

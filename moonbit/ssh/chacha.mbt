@@ -160,6 +160,74 @@ fn poly_propagate(h : FixedArray[UInt64]) -> Unit {
 }
 
 ///|
+/// 完整进位传播：循环到所有段都落在 26 位内（最多 3 轮）
+/// 2^130 ≡ 5 (mod 2^130-5)，故第 4 段的溢出以 ×5 回到第 0 段
+fn poly_propagate_full(h : FixedArray[UInt64]) -> Unit {
+  for _round = 0; _round < 3; _round = _round + 1 {
+    let c1 = h[1] >> 26
+    h[1] = h[1] & 0x3ffffffUL
+    h[2] = h[2] + c1
+    let c2 = h[2] >> 26
+    h[2] = h[2] & 0x3ffffffUL
+    h[3] = h[3] + c2
+    let c3 = h[3] >> 26
+    h[3] = h[3] & 0x3ffffffUL
+    h[4] = h[4] + c3
+    let c4 = h[4] >> 26
+    h[4] = h[4] & 0x3ffffffUL
+    h[0] = h[0] + (c4 * 5UL)
+    let c0 = h[0] >> 26
+    h[0] = h[0] & 0x3ffffffUL
+    h[1] = h[1] + c0
+  }
+}
+
+///|
+/// h = h * r (mod 2^130-5)；h 假定已按段规约（< 2^130）
+fn poly_mul(h : FixedArray[UInt64], r : FixedArray[UInt64]) -> Unit {
+  let d0 = h[0] * r[0] + h[1] * (5UL * r[4]) + h[2] * (5UL * r[3]) + h[3] * (5UL * r[2]) + h[4] * (5UL * r[1])
+  let d1 = h[0] * r[1] + h[1] * r[0] + h[2] * (5UL * r[4]) + h[3] * (5UL * r[3]) + h[4] * (5UL * r[2])
+  let d2 = h[0] * r[2] + h[1] * r[1] + h[2] * r[0] + h[3] * (5UL * r[4]) + h[4] * (5UL * r[3])
+  let d3 = h[0] * r[3] + h[1] * r[2] + h[2] * r[1] + h[3] * r[0] + h[4] * (5UL * r[4])
+  let d4 = h[0] * r[4] + h[1] * r[3] + h[2] * r[2] + h[3] * r[1] + h[4] * r[0]
+  h[0] = d0
+  h[1] = d1
+  h[2] = d2
+  h[3] = d3
+  h[4] = d4
+  poly_propagate_full(h)
+}
+
+///|
+/// 16 字节数据块解包为 5×26 位 limbs（小端）
+fn poly_unpack16(m : FixedArray[Byte], off : Int, h : FixedArray[UInt64]) -> Unit {
+  h[0] = (m[off].to_int().reinterpret_as_uint() |
+    (m[off + 1].to_int().reinterpret_as_uint() << 8) |
+    (m[off + 2].to_int().reinterpret_as_uint() << 16) |
+    (m[off + 3].to_int().reinterpret_as_uint() << 24)).to_uint64() &
+    0x3ffffffUL
+  h[1] = (((m[off + 3].to_int().reinterpret_as_uint()) |
+    (m[off + 4].to_int().reinterpret_as_uint() << 8) |
+    (m[off + 5].to_int().reinterpret_as_uint() << 16) |
+    (m[off + 6].to_int().reinterpret_as_uint() << 24)).to_uint64() >> 2) &
+    0x3ffffffUL
+  h[2] = (((m[off + 6].to_int().reinterpret_as_uint()) |
+    (m[off + 7].to_int().reinterpret_as_uint() << 8) |
+    (m[off + 8].to_int().reinterpret_as_uint() << 16) |
+    (m[off + 9].to_int().reinterpret_as_uint() << 24)).to_uint64() >> 4) &
+    0x3ffffffUL
+  h[3] = (((m[off + 9].to_int().reinterpret_as_uint()) |
+    (m[off + 10].to_int().reinterpret_as_uint() << 8) |
+    (m[off + 11].to_int().reinterpret_as_uint() << 16) |
+    (m[off + 12].to_int().reinterpret_as_uint() << 24)).to_uint64() >> 6) &
+    0x3ffffffUL
+  h[4] = (((m[off + 12].to_int().reinterpret_as_uint()) |
+    (m[off + 13].to_int().reinterpret_as_uint() << 8) |
+    (m[off + 14].to_int().reinterpret_as_uint() << 16) |
+    (m[off + 15].to_int().reinterpret_as_uint() << 24)).to_uint64() >> 8)
+}
+
+///|
 /// Poly1305：32 字节密钥（r||s），返回 16 字节标签
 pub fn poly1305(
   key : FixedArray[Byte],
@@ -204,7 +272,7 @@ pub fn poly1305(
     for i = 0; i < n; i = i + 1 {
       blk[i] = msg[off + i]
     }
-    poly_unpack(blk, 0, b)
+    poly_unpack16(blk, 0, b)
     // 加 1<<(8n)：bit 8n 处置位（n<=16 → 8n<=128）
     let bit = n * 8
     b[bit / 26] = b[bit / 26] + (1UL << (bit % 26))
@@ -212,39 +280,13 @@ pub fn poly1305(
     for i = 0; i < 5; i = i + 1 {
       h[i] = h[i] + b[i]
     }
-    poly_propagate(h)
+    poly_propagate_full(h)
     // h = h * r mod (2^130-5)
-    let d0 = h[0] * r[0] + h[1] * (5UL * r[4]) + h[2] * (5UL * r[3]) + h[3] * (5UL * r[2]) + h[4] * (5UL * r[1])
-    let d1 = h[0] * r[1] + h[1] * r[0] + h[2] * (5UL * r[4]) + h[3] * (5UL * r[3]) + h[4] * (5UL * r[2])
-    let d2 = h[0] * r[2] + h[1] * r[1] + h[2] * r[0] + h[3] * (5UL * r[4]) + h[4] * (5UL * r[3])
-    let d3 = h[0] * r[3] + h[1] * r[2] + h[2] * r[1] + h[3] * r[0] + h[4] * (5UL * r[4])
-    let d4 = h[0] * r[4] + h[1] * r[3] + h[2] * r[2] + h[3] * r[1] + h[4] * r[0]
-    h[0] = d0 & 0x3ffffffUL
-    h[1] = d1 & 0x3ffffffUL
-    h[2] = d2 & 0x3ffffffUL
-    h[3] = d3 & 0x3ffffffUL
-    h[4] = d4 & 0x3ffffffUL
-    let c1 = d0 >> 26
-    let h1b = d1 + c1
-    let c2 = h1b >> 26
-    h[1] = h1b & 0x3ffffffUL
-    let h2b = d2 + c2
-    let c3 = h2b >> 26
-    h[2] = h2b & 0x3ffffffUL
-    let h3b = d3 + c3
-    let c4 = h3b >> 26
-    h[3] = h3b & 0x3ffffffUL
-    let h4b = d4 + c4
-    let c5 = h4b >> 26
-    h[4] = h4b & 0x3ffffffUL
-    h[0] = h[0] + (c5 * 5UL)
-    let c6 = h[0] >> 26
-    h[0] = h[0] & 0x3ffffffUL
-    h[1] = h[1] + c6
+    poly_mul(h, r)
     off += n
   }
-  poly_propagate(h)
-  // h 可达 2^130-5+a，再进位一次后做最终归约断
+  poly_propagate_full(h)
+  // h < 2^130；若 h >= 2^130-5 则减去（g 技巧：g = h + 5 - 2^130）
   let g : FixedArray[UInt64] = FixedArray::make(5, 0UL)
   g[0] = h[0] + 5UL
   let cg0 = g[0] >> 26
@@ -259,7 +301,7 @@ pub fn poly1305(
   let cg3 = g[3] >> 26
   g[3] = g[3] & 0x3ffffffUL
   g[4] = h[4] + cg3
-  // 若 g 溢出到 bit 130（第 4 段 bit 26 以上），说明 h+5 >= 2^130-5，取 g
+  // 若 g 溢出到 bit 130（第 4 段 bit 26 以上），说明 h >= 2^130-5，取 g
   let mut sel_g = false
   if g[4] >> 26 != 0UL {
     sel_g = true
@@ -270,20 +312,31 @@ pub fn poly1305(
   let f2 = if sel_g { g[2] } else { h[2] }
   let f3 = if sel_g { g[3] } else { h[3] }
   let f4 = if sel_g { g[4] } else { h[4] }
-  // 加 s（key[16:32]）
+  // 加 s（key[16:32]）：纯 130 位加法，不做 mod-p 归约（输出只取低 128 位）
   let sbytes : FixedArray[Byte] = FixedArray::make(16, b'\x00')
   for i = 0; i < 16; i = i + 1 {
     sbytes[i] = key[16 + i]
   }
   let s : FixedArray[UInt64] = FixedArray::make(5, 0UL)
-  poly_unpack(sbytes, 0, s)
+  poly_unpack16(sbytes, 0, s)
   h[0] = f0 + s[0]
   h[1] = f1 + s[1]
   h[2] = f2 + s[2]
   h[3] = f3 + s[3]
   h[4] = f4 + s[4]
-  // s 可能令某段超过 26 位，传播进位（最高段溢出回到 mod 2^130-5，不影响低 16 字节）
-  poly_propagate(h)
+  // 段内进位（只传播，不做 *5 回卷：低 128 位不受 bit 128 以上影响）
+  let cs0 = h[0] >> 26
+  h[0] = h[0] & 0x3ffffffUL
+  h[1] = h[1] + cs0
+  let cs1 = h[1] >> 26
+  h[1] = h[1] & 0x3ffffffUL
+  h[2] = h[2] + cs1
+  let cs2 = h[2] >> 26
+  h[2] = h[2] & 0x3ffffffUL
+  h[3] = h[3] + cs2
+  let cs3 = h[3] >> 26
+  h[3] = h[3] & 0x3ffffffUL
+  h[4] = h[4] + cs3
   // 拼回 17 字节小端（130 位）后取低 16 字节
   let out : FixedArray[Byte] = FixedArray::make(17, b'\x00')
   for limb = 0; limb < 5; limb = limb + 1 {
@@ -307,6 +360,12 @@ pub fn poly1305(
 ///|
 /// FixedArray[Byte] → Bytes
 pub fn fa_to_bytes(arr : FixedArray[Byte]) -> Bytes {
+  Bytes::from_array(arr)
+}
+
+///|
+/// FixedArray 头部转 Bytes（utf8 解码用）
+pub fn fa_to_bytes_or_copy(arr : FixedArray[Byte]) -> Bytes {
   Bytes::from_array(arr)
 }
 
