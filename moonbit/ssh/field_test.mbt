@@ -1,0 +1,87 @@
+///|
+test "归约自检：p+2" {
+  let v = "0200000000000000000000000000000000000000000000000000000000000000"
+  inspect(@ssh.test_fe_reduce_hex(v), content=
+    "0200000000000000000000000000000000000000000000000000000000000000")
+}
+///|
+test "归约自检：p" {
+  let v = "0000000000000000000000000000000000000000000000000000000000000000"
+  inspect(@ssh.test_fe_reduce_hex(v), content=
+    "0000000000000000000000000000000000000000000000000000000000000000")
+}
+///|
+test "归约自检：2p+5" {
+  let v = "0500000000000000000000000000000000000000000000000000000000000000"
+  inspect(@ssh.test_fe_reduce_hex(v), content=
+    "0500000000000000000000000000000000000000000000000000000000000000")
+}
+///|
+test "归约自检：p-1" {
+  let v = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+  inspect(@ssh.test_fe_reduce_hex(v), content=
+    "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f")
+}
+///|
+test "归约自检：p/2" {
+  let v = "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3f"
+  inspect(@ssh.test_fe_reduce_hex(v), content=
+    "f6ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff3f")
+}
+///|
+test "域乘法：(p-1)*(p-2)" {
+  let a = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+  let b = "ebffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+  inspect(@ssh.test_fe_mul_hex(a, b), content=
+    "0200000000000000000000000000000000000000000000000000000000000000")
+}
+///|
+test "域乘法：(p-1)*(p-1)" {
+  let a = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+  let b = "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"
+  inspect(@ssh.test_fe_mul_hex(a, b), content=
+    "0100000000000000000000000000000000000000000000000000000000000000")
+}
+///|
+test "域乘法：2^32*2^32" {
+  let a = "0000000001000000000000000000000000000000000000000000000000000000"
+  let b = "0000000001000000000000000000000000000000000000000000000000000000"
+  inspect(@ssh.test_fe_mul_hex(a, b), content=
+    "0000000000000000010000000000000000000000000000000000000000000000")
+}
+///|
+test "域乘法：2^52*2^52" {
+  let a = "0000000000001000000000000000000000000000000000000000000000000000"
+  let b = "0000000000001000000000000000000000000000000000000000000000000000"
+  inspect(@ssh.test_fe_mul_hex(a, b), content=
+    "0000000000000000000000000001000000000000000000000000000000000000")
+}
+///|
+test "域乘法：2^130*2^130（折回）" {
+  let a = "0000000000000000000000000000000004000000000000000000000000000000"
+  let b = "0000000000000000000000000000000004000000000000000000000000000000"
+  inspect(@ssh.test_fe_mul_hex(a, b), content=
+    "6002000000000000000000000000000000000000000000000000000000000000")
+}
+///|
+test "域乘法：2^100*2^100" {
+  let a = "0000000000000000000000001000000000000000000000000000000000000000"
+  let b = "0000000000000000000000001000000000000000000000000000000000000000"
+  inspect(@ssh.test_fe_mul_hex(a, b), content=
+    "0000000000000000000000000000000000000000000000000001000000000000")
+}
+///|
+test "域求逆：2*2^(p-2) = 1" {
+  inspect(@ssh.test_fe_invert_hex("0200000000000000000000000000000000000000000000000000000000000000"), content=
+    "0100000000000000000000000000000000000000000000000000000000000000")
+}
+///|
+test "域求逆：3*3^(p-2) = 1" {
+  inspect(@ssh.test_fe_invert_hex("0300000000000000000000000000000000000000000000000000000000000000"), content=
+    "0100000000000000000000000000000000000000000000000000000000000000")
+}
+///|
+test "域求逆往返：(p-1)·((p-1)^(p-2)) = 1" {
+  inspect(@ssh.test_fe_invert_hex("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"), content=
+    "0100000000000000000000000000000000000000000000000000000000000000")
+}
