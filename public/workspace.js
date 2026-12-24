@@ -3,6 +3,7 @@
  * 依赖（index.html 中按顺序先加载）：
  *   /vendor/workbench.js —— 打包好的 isomorphic-git / LightningFS（IndexedDB 持久化 fs）
  *   /wasm/sha1.wasm      —— MoonBit 编译的 wasm32 SHA-1 模块（按需加载）
+ *   /wasm/bash.wasm      —— MoonBit 编译的 wasm32 shell 解析器（管道/重定向/引号/$ 展开）
  *
  * 对外暴露 window.Workspace：
  *   open()       初始化并显示欢迎信息（幂等）
@@ -202,14 +203,18 @@
   /* ---------------- 命令实现 ---------------- */
 
   var HELP = [
-    '可用命令：',
+    '可用命令（支持管道 |、重定向 < > >> 2>、引号、$ 变量、; && || 链式执行）：',
     '  help                    显示本帮助',
     '  pwd                     当前目录',
     '  ls [路径]               列出目录内容',
     '  cd [路径]               切换目录（默认 /workspace）',
-    '  cat <文件>              查看文本文件',
+    '  cat <文件…>             查看文本文件（无参数时读管道输入）',
+    '  echo [文本]             输出文本（> 写入文件，>> 追加，-n 不换行）',
+    '  grep [-inv] <词> [文件] 过滤行（-i 忽略大小写 -v 反选 -n 行号）',
+    '  wc [-lwc] [文件]        统计行/词/字符数',
+    '  head/tail [-n N] [文件] 取开头/末尾 N 行',
+    '  sort / uniq [-c]        排序 / 合并相邻重复行',
     '  write <文件> <文本>     写入文本（覆盖，自动建父目录）',
-    '  echo <文本> > <文件>    写入文本（末尾带换行）',
     '  mkdir <目录>            新建目录（多级）',
     '  touch <文件>            新建空文件',
     '  rm [-r] <路径>          删除文件/目录（目录需 -r）',
@@ -227,7 +232,11 @@
     '  gh codespace stop -c 名称                停止 Codespace',
     '  gh codespace delete -c 名称              删除 Codespace（需确认）',
     '  gh codespace ssh -c 名称                 复制本机 SSH 命令',
-    '  clear                   清屏'
+    '  clear                   清屏',
+    '示例：',
+    '  ls | grep .js | wc -l',
+    '  echo hello > a.txt && cat a.txt >> b.txt',
+    '  sha1 "$(cat note.txt)"'
   ].join('\n')
 
   async function sha1Hex(bytes) {
@@ -584,6 +593,307 @@
     throw new Error('未知命令：' + cmd + '（输入 help 查看可用命令）')
   }
 
+  /* ---------------- wasm bash 解析器（MoonBit） ---------------- */
+  // moonbit/bash 编译出的 wasm 只做语法解析；执行留在 JS（文件系统是异步的）。
+  // 输出 JSON 计划：{ok, jobs:[{op, cmds:[{argv, in, out, append, err}]}]}
+
+  var bashExports = null
+
+  async function loadBash() {
+    if (bashExports) return bashExports
+    var res = await fetch('/wasm/bash.wasm')
+    if (!res.ok) throw new Error('bash.wasm 加载失败（HTTP ' + res.status + '）')
+    var mod = await WebAssembly.instantiate(await res.arrayBuffer(), {})
+    bashExports = mod.instance ? mod.instance.exports : mod.exports
+    return bashExports
+  }
+
+  function bashEnvString() {
+    return 'HOME=' + ROOT + '\u0000PWD=' + cwd + '\u0000USER=meilin\u0000'
+  }
+
+  async function parseBash(raw) {
+    var ex = await loadBash()
+    var cmdBytes = new TextEncoder().encode(raw)
+    var envBytes = new TextEncoder().encode(bashEnvString())
+    var mem = function () { return new Uint8Array(ex.memory.buffer) }
+    var srcPtr = ex.alloc(cmdBytes.length || 1)
+    if (cmdBytes.length) mem().set(cmdBytes, srcPtr)
+    var envPtr = ex.alloc(envBytes.length || 1)
+    if (envBytes.length) mem().set(envBytes, envPtr)
+    var cap = Math.max(16384, cmdBytes.length * 8 + 8192)
+    for (var attempt = 0; attempt < 5; attempt++) {
+      var outPtr = ex.alloc(cap)
+      var n = ex.bash_parse(srcPtr, cmdBytes.length, envPtr, envBytes.length, outPtr, cap)
+      if (n >= 0) {
+        var json = new TextDecoder().decode(new Uint8Array(ex.memory.buffer, outPtr, n))
+        return JSON.parse(json)
+      }
+      cap *= 2
+    }
+    throw new Error('bash 计划过大')
+  }
+
+  /* ---------------- 管道执行器 ---------------- */
+
+  async function readTextIfExists(p) {
+    var st = await statSafe(p)
+    if (!st) return null
+    return readText(p)
+  }
+
+  // 切行前去掉行尾换行，避免 echo/cat 产生的幻影空行
+  function splitLines(text) {
+    var s = String(text == null ? '' : text)
+    if (s.length && s.charAt(s.length - 1) === '\n') s = s.slice(0, -1)
+    return s.length ? s.split('\n') : []
+  }
+
+  async function cmdCat(args, stdin) {
+    if (!args.length) return stdin == null ? '' : stdin
+    var parts = []
+    for (var i = 0; i < args.length; i++) {
+      var p = normalizePath(args[i])
+      var st = await statSafe(p)
+      if (!st) throw new Error('文件不存在：' + p)
+      if (st.isDirectory()) throw new Error('是目录：' + p)
+      parts.push(await readText(p))
+    }
+    return parts.join('')
+  }
+
+  function grepText(args, stdin) {
+    var ignoreCase = false, invert = false, showNum = false, countOnly = false
+    var pattern = null
+    var files = []
+    for (var i = 0; i < args.length; i++) {
+      var a = args[i]
+      if (a === '-i') ignoreCase = true
+      else if (a === '-v') invert = true
+      else if (a === '-n') showNum = true
+      else if (a === '-c') countOnly = true
+      else if (pattern == null) pattern = a
+      else files.push(a)
+    }
+    if (pattern == null) throw new Error('用法：grep [-inv] < pattern> [文件…]')
+    return [pattern, files, ignoreCase, invert, showNum, countOnly]
+  }
+
+  async function cmdGrep(args, stdin) {
+    var g = grepText(args, stdin)
+    var pattern = g[0], files = g[1], ignoreCase = g[2], invert = g[3], showNum = g[4], countOnly = g[5]
+    var inputs = files.length ? await Promise.all(files.map(function (f) { return readText(normalizePath(f)) })) : [stdin == null ? '' : stdin]
+    var needle = ignoreCase ? pattern.toLowerCase() : pattern
+    var out = []
+    for (var k = 0; k < inputs.length; k++) {
+      var lines = String(inputs[k]).split('\n')
+      var matched = 0
+      for (var i = 0; i < lines.length; i++) {
+        var l = lines[i]
+        var hay = ignoreCase ? l.toLowerCase() : l
+        var hit = hay.indexOf(needle) >= 0
+        if (hit !== invert) {
+          matched++
+          if (!countOnly) out.push((showNum ? (i + 1) + ':' : '') + l)
+        }
+      }
+      if (countOnly) out.push(String(matched))
+    }
+    return out.join('\n')
+  }
+
+  async function cmdWc(args, stdin) {
+    var mode = 'all'
+    var files = []
+    args.forEach(function (a) {
+      if (a === '-l') mode = 'lines'
+      else if (a === '-w') mode = 'words'
+      else if (a === '-c') mode = 'chars'
+      else files.push(a)
+    })
+    var inputs = files.length ? await Promise.all(files.map(function (f) { return readText(normalizePath(f)) })) : [stdin == null ? '' : stdin]
+    var lines = 0, words = 0, chars = 0
+    inputs.forEach(function (t) {
+      var s = String(t)
+      chars += s.length
+      lines += splitLines(s).length
+      words += s.trim().length ? s.trim().split(/\s+/).length : 0
+    })
+    if (mode === 'lines') return String(lines)
+    if (mode === 'words') return String(words)
+    if (mode === 'chars') return String(chars)
+    return lines + ' ' + words + ' ' + chars
+  }
+
+  async function cmdHeadTail(args, stdin, which) {
+    var n = 10
+    var files = []
+    for (var i = 0; i < args.length; i++) {
+      var a = args[i]
+      if (a === '-n' && i + 1 < args.length) { n = parseInt(args[++i], 10); if (!(n > 0)) n = 10 }
+      else if (/^-n(\d+)$/.test(a)) n = parseInt(a.slice(2), 10)
+      else files.push(a)
+    }
+    var inputs = files.length ? await Promise.all(files.map(function (f) { return readText(normalizePath(f)) })) : [stdin == null ? '' : stdin]
+    var out = []
+    inputs.forEach(function (t) {
+      var lines = splitLines(t)
+      var picked = which === 'head' ? lines.slice(0, n) : lines.slice(Math.max(0, lines.length - n))
+      out.push(picked.join('\n'))
+    })
+    return out.join('\n')
+  }
+
+  function cmdSort(args, stdin) {
+    var lines = splitLines(stdin)
+    return lines.slice().sort(function (a, b) { return a.localeCompare(b) }).join('\n')
+  }
+
+  function cmdUniq(args, stdin) {
+    var showCount = args.indexOf('-c') >= 0
+    var lines = splitLines(stdin)
+    var out = []
+    var prev = null, count = 0
+    for (var i = 0; i <= lines.length; i++) {
+      var l = i < lines.length ? lines[i] : null
+      if (l === prev) { count++ } else {
+        if (prev !== null) out.push(showCount ? count + ' ' + prev : prev)
+        prev = l; count = 1
+      }
+    }
+    return out.join('\n')
+  }
+
+  function echoText(args) {
+    var noNewline = args[0] === '-n'
+    if (noNewline) args = args.slice(1)
+    return args.join(' ') + (noNewline ? '' : '\n')
+  }
+
+  // 单条命令执行：argv + 标准输入，返回标准输出文本；抛错 = 非零退出
+  async function runStage(argv, stdin) {
+    if (!argv || !argv.length) return ''
+    var cmd = argv[0]
+    var args = argv.slice(1)
+
+    if (cmd === 'help') return HELP
+    if (cmd === 'true') return ''
+    if (cmd === 'false') { var fe = new Error(''); fe.silent = true; throw fe }
+    if (cmd === 'pwd') return cwd
+    if (cmd === 'ls') return cmdLs(args)
+    if (cmd === 'cat') return cmdCat(args, stdin)
+    if (cmd === 'echo') return echoText(args)
+    if (cmd === 'grep') return cmdGrep(args, stdin)
+    if (cmd === 'wc') return cmdWc(args, stdin)
+    if (cmd === 'head') return cmdHeadTail(args, stdin, 'head')
+    if (cmd === 'tail') return cmdHeadTail(args, stdin, 'tail')
+    if (cmd === 'sort') return cmdSort(args, stdin)
+    if (cmd === 'uniq') return cmdUniq(args, stdin)
+    if (cmd === 'cd') {
+      var p = normalizePath(args[0] || ROOT)
+      var st = await statSafe(p)
+      if (!st) throw new Error('目录不存在：' + p)
+      if (!st.isDirectory()) throw new Error('不是目录：' + p)
+      cwd = p
+      syncPath()
+      return ''
+    }
+    if (cmd === 'write') {
+      if (!args[0]) throw new Error('用法：write <文件> <文本>')
+      var wp = normalizePath(args[0])
+      var content = args.slice(1).join(' ')
+      await writeText(wp, content)
+      return '已写入 ' + wp + '（' + content.length + ' 字符）'
+    }
+    if (cmd === 'mkdir') {
+      if (!args[0]) throw new Error('用法：mkdir <目录>')
+      var mp = normalizePath(args[0])
+      await ensureDir(mp)
+      return '已创建目录：' + mp
+    }
+    if (cmd === 'touch') {
+      if (!args[0]) throw new Error('用法：touch <文件>')
+      var tp = normalizePath(args[0])
+      if (!(await exists(tp))) await writeText(tp, '')
+      return ''
+    }
+    if (cmd === 'rm') return cmdRm(args)
+    if (cmd === 'sha1') {
+      var data = new TextEncoder().encode(args.join(' '))
+      return await sha1Hex(data)
+    }
+    if (cmd === 'git') return cmdGit(args)
+    if (cmd === 'gh') return cmdGitHub(args)
+    if (cmd === 'clear') {
+      if (outputEl) outputEl.innerHTML = ''
+      return ''
+    }
+    throw new Error('未知命令：' + cmd + '（输入 help 查看可用命令）')
+  }
+
+  // 执行一条 pipeline：cmds[0].stdin 来自重定向或空，其余阶段吃上一阶段的输出
+  async function runPipeline(cmds) {
+    var stdin = ''
+    var lastOut = ''
+    for (var i = 0; i < cmds.length; i++) {
+      var st = cmds[i]
+      var input = ''
+      if (st.in) {
+        var rp = normalizePath(st.in)
+        var rst = await statSafe(rp)
+        if (!rst) throw new Error('文件不存在：' + rp)
+        if (rst.isDirectory()) throw new Error('是目录：' + rp)
+        input = await readText(rp)
+      } else if (i > 0) {
+        input = stdin
+      }
+      var out = ''
+      var failed = null
+      try {
+        out = await runStage(st.argv, input)
+      } catch (e) {
+        failed = e
+      }
+      if (st.out) {
+        var op = normalizePath(st.out)
+        var prev = st.append ? (await readTextIfExists(op) || '') : ''
+        await writeText(op, prev + out)
+        out = ''
+      }
+      if (st.err) {
+        var ep = normalizePath(st.err)
+        var eprev = st.append ? (await readTextIfExists(ep) || '') : ''
+        if (failed) await writeText(ep, eprev + '× ' + (failed && failed.message ? failed.message : String(failed)) + '\n')
+        failed = null
+      }
+      if (failed) throw failed
+      stdin = out
+      lastOut = out
+    }
+    return lastOut
+  }
+
+  // 执行 wasm bash 解析出的整行计划（含 ; && || & 链式语义）
+  async function runPlan(plan) {
+    var prevOk = true
+    for (var i = 0; i < plan.jobs.length; i++) {
+      var job = plan.jobs[i]
+      if (i > 0) {
+        var op = plan.jobs[i - 1].op
+        if (op === '&&' && !prevOk) continue
+        if (op === '||' && prevOk) continue
+      }
+      try {
+        var out = await runPipeline(job.cmds)
+        prevOk = true
+        if (out) printLines(String(out).replace(/\n$/, ''))
+      } catch (e) {
+        prevOk = false
+        if (!e || !e.silent) line('× ' + (e && e.message ? e.message : String(e)), 'wb-err')
+      }
+    }
+  }
+
   var api = {
     open: function () {
       return ensureInit().then(function () {
@@ -600,6 +910,23 @@
       history.push(text)
       if (history.length > 200) history.shift()
       histIdx = history.length
+      var plan = null
+      try {
+        plan = await parseBash(text)
+      } catch (e) {
+        plan = null // wasm bash 不可用或解析异常：回落到旧的单词路径
+      }
+      if (plan && plan.ok === false) {
+        line('× ' + (plan.error || '语法错误'), 'wb-err')
+        syncPath()
+        return ''
+      }
+      if (plan && plan.jobs && plan.jobs.length) {
+        await runPlan(plan)
+        syncPath()
+        return ''
+      }
+      // 回落路径：无 wasm bash 时保持旧行为（单命令，输出返回给调用方）
       var out = ''
       var failed = false
       try {
