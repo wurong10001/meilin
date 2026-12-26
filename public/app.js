@@ -1785,7 +1785,7 @@
   }
 
   /** 按当前选中模型发请求 */
-  function requestChat(messages, onDelta, signal, onUsage, tools, onToolCalls, onEventLog) {
+  function requestChat(messages, onDelta, signal, onUsage, tools, onToolCalls, onEventLog, allowForceTools) {
     var a = state.active
     var temperature = typeof state.settings.temperature === 'number' ? state.settings.temperature : 0.7
     var thinkingEffort = getCurrentThinkingEffort()
@@ -1799,8 +1799,10 @@
     if (a && a.type === 'nim') bodyObj.channel = 'nim'
     if (tools && tools.length) {
       bodyObj.tools = tools
-      // 工作模式强制用工具；聊天模式若打开联网搜索开关也强制，否则由模型自行决定
-      var forceTools = currentMode() === 'workbench' || (currentMode() === 'chat' && state.settings.webSearch !== false)
+      // 只有用户主动发起的首轮才允许强制工具；回传工具结果的后续轮次必须改成 auto，
+      // 否则模型被 required 逼着继续调工具，无法基于结果输出总结。
+      var forceTools = allowForceTools !== false &&
+        (currentMode() === 'workbench' || (currentMode() === 'chat' && state.settings.webSearch !== false))
       bodyObj.tool_choice = forceTools ? 'required' : 'auto'
     }
 
@@ -2164,7 +2166,8 @@
         function (usage) { if (usage) msg.usage = usage },
         tools,
         updateToolCalls,
-        handleEvent
+        handleEvent,
+        false // 回传工具结果的轮次不强制工具，让模型生成总结
       )
       return result
     }
@@ -2212,6 +2215,12 @@
               updateToolStatus(tc, 'completed', failure)
             }
           }
+          // 把本轮 assistant 的 tool_calls 写回历史消息，
+          // 否则 buildMessages 只发出孤立的 tool 消息（缺配对的 assistant tool_calls），
+          // 上游会行为异常或直接把工具结果当好正文回显。
+          msg.tool_calls = toolCalls.map(function (tc) {
+            return { id: tc.id, type: 'function', function: { name: tc.name, arguments: tc.arguments } }
+          })
           // 把执行结果写入消息历史
           executed.forEach(function (r) {
             var content = JSON.stringify({ id: r.id, name: r.name, arguments: r.arguments, result: r.result })
