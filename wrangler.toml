@@ -1,6 +1,6 @@
 name = "meilin"
 main = "index.js"
-compatibility_date = "2024-11-01"
+compatibility_date = "2025-06-01"
 
 # 静态资源（前端页面）：匹配到静态文件的请求不经过 Worker，直接返回
 [assets]

@@ -301,7 +301,7 @@
     '  gh codespace start -c 名称               启动 Codespace',
     '  gh codespace stop -c 名称                停止 Codespace',
     '  gh codespace delete -c 名称              删除 Codespace（需确认）',
-    '  gh codespace ssh -c 名称                 复制本机 SSH 命令',
+    '  gh codespace ssh -c 名称 [命令]          连接 Codespace 执行命令（无命令时复制本机 SSH 命令）',
     '  ssh [user@]host [-p 端口] <命令>         远程执行（MoonBit wasm SSH 协议栈，需中继）',
     '  clear                   清屏',
     '示例：',
@@ -588,7 +588,50 @@
     if (sub === 'start' || sub === 'stop' || sub === 'delete' || sub === 'ssh') {
       var name = optionValue(rest, ['-c', '--codespace']) || positionalValue(rest)
       if (!name) throw new Error('用法：gh codespace ' + sub + ' -c 名称')
-      if (sub === 'ssh') return github.copyCodespaceSsh(name)
+      if (sub === 'ssh') {
+        // gh codespace ssh -c 名称 [命令...]：有命令时走 Codespace 中继真连
+        var csName = optionValue(rest, ['-c', '--codespace'])
+        var csPositionals = []
+        for (var j = 0; j < rest.length; j++) {
+          if (rest[j] === '-c' || rest[j] === '--codespace') { j++; continue }
+          if (rest[j].indexOf('-') === 0) continue
+          csPositionals.push(rest[j])
+        }
+        if (!csName) csName = csPositionals.shift()
+        if (!csName) throw new Error('用法：gh codespace ssh -c 名称 <命令>')
+        var csCommand = csPositionals.join(' ')
+        // 无传输层或无命令时回退到「复制本机 SSH 命令」
+        var meilinSsh = window.MeilinSSH
+        if (!csCommand || !meilinSsh || !meilinSsh.execCodespace) {
+          return github.copyCodespaceSsh(csName)
+        }
+        var ghToken = ''
+        try { ghToken = window.localStorage.getItem('githubToken') || '' } catch (e) {}
+        if (!ghToken) throw new Error('请在工作台先登录 GitHub（页面右上角登录状态行）')
+        if (term) term.write('\u001b[90m' + '连接 Codespace ' + csName + ' …' + '\u001b[0m\r\n')
+        var csCollected = []
+        var csResult = await meilinSsh.execCodespace({
+          code: csName,
+          token: ghToken,
+          command: csCommand,
+          onOut: function (text) {
+            if (term) term.write(text)
+            csCollected.push(text)
+          },
+          onInfo: function (msg) {
+            if (term && msg) term.write('\u001b[90m' + msg + '\u001b[0m\r\n')
+          },
+        })
+        var csOut = csCollected.join('')
+        if (csResult.status === 4) {
+          throw new Error(csResult.out ? csResult.out : 'SSH 协议错误')
+        }
+        if (csResult.status === 5) {
+          throw new Error('Codespace 连接失败（' + csName + '）' + (csResult.msg ? '：' + csResult.msg : ''))
+        }
+        if (term) term.write('\r\n\u001b[90m' + '退出码 ' + csResult.exit + '\u001b[0m\r\n')
+        return csOut
+      }
       if (sub === 'delete') {
         var deleted = await github.deleteCodespace(name)
         return deleted.cancelled ? '已取消删除。' : '已删除 Codespace：' + deleted.name

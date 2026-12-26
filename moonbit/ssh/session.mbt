@@ -36,6 +36,8 @@ const ST_READY : Int = 2
 const ST_FINISHED : Int = 3
 const ST_ERROR : Int = 4
 const ST_CLOSED : Int = 5
+// publickey 认证：等待 JS 侧对 sigdata 签名
+const ST_SIGWAIT : Int = 6
 
 // SSH 消息号
 const MSG_DISCONNECT : Int = 1
@@ -75,6 +77,14 @@ struct SshSession {
   mut user : String
   mut password : String
   mut command : String
+  // none 认证失败后已回退到 password（防死循环）
+  mut auth_pw_sent : Bool
+  // publickey 认证（ed25519）：JS 生成密钥对、负责签名，wasm 只组装帧
+  auth_pubkey : FixedArray[Byte]
+  mut auth_pubkey_len : Int
+  mut auth_pk_sent : Bool
+  mut sigdata : Bytes
+  mut sig : Bytes
   // 状态
   mut phase : Int
   mut error : String
@@ -134,6 +144,12 @@ fn new_session() -> SshSession {
     user: "",
     password: "",
     command: "",
+    auth_pw_sent: false,
+    auth_pubkey: FixedArray::make(64, b'\x00'),
+    auth_pubkey_len: 0,
+    auth_pk_sent: false,
+    sigdata: b"",
+    sig: b"",
     phase: ST_IDLE,
     error: "",
     recv: FixedArray::make(RECV_CAP, b'\x00'),
@@ -291,6 +307,34 @@ fn SshSession::send_bytes_raw(self : SshSession, data : FixedArray[Byte], off : 
 ///|
 fn msg_new() -> @buffer.Buffer {
   @buffer.new()
+}
+
+///|
+/// 组装 Buffer 里的消息并加密发送（to_bytes + 复制到 FixedArray + send_packet）
+fn SshSession::send_buf_msg(self : SshSession, buf : @buffer.Buffer) -> Unit {
+  let p = buf.to_bytes()
+  let fa : FixedArray[Byte] = FixedArray::make(p.length(), b'\x00')
+  for i = 0; i < p.length(); i = i + 1 {
+    fa[i] = p[i]
+  }
+  self.send_packet(fa, p.length())
+}
+
+///|
+/// 公钥 blob 写成 string：string("ssh-ed25519") + string(len 字节原始公钥)，
+/// 整体再套一个 string 长度前缀（USERAUTH_REQUEST 的第 7 个字段）
+fn buf_pubkey_blob(buf : @buffer.Buffer, pubkey : FixedArray[Byte], len : Int) -> Unit {
+  let blob = msg_new()
+  buf_string(blob, "ssh-ed25519")
+  buf_u32(blob, len)
+  for i = 0; i < len; i = i + 1 {
+    buf_byte(blob, pubkey[i].to_int())
+  }
+  let p = blob.to_bytes()
+  buf_u32(buf, p.length())
+  for i = 0; i < p.length(); i = i + 1 {
+    buf_byte(buf, p[i].to_int())
+  }
 }
 
 ///|
@@ -684,14 +728,13 @@ fn SshSession::dispatch(self : SshSession, payload : FixedArray[Byte], len : Int
       self.enc_recv = true
     }
     m if m == MSG_SERVICE_ACCEPT => {
-      // 发 USERAUTH_REQUEST（password）
+      // 先发 USERAUTH_REQUEST（none）：codespace sshd 信任隧道连接，无需密码；
+      // 若失败且服务器允许 password 再回退（在 USERAUTH_FAILURE 分支处理）
       let buf = msg_new()
       buf_byte(buf, MSG_USERAUTH_REQUEST)
       buf_string(buf, self.user)
       buf_string(buf, "ssh-connection")
-      buf_string(buf, "password")
-      buf_byte(buf, 0)
-      buf_string(buf, self.password)
+      buf_string(buf, "none")
       let p = buf.to_bytes()
       let fa : FixedArray[Byte] = FixedArray::make(p.length(), b'\x00')
       for i = 0; i < p.length(); i = i + 1 {
@@ -700,7 +743,46 @@ fn SshSession::dispatch(self : SshSession, payload : FixedArray[Byte], len : Int
       self.send_packet(fa, p.length())
     }
     m if m == MSG_USERAUTH_FAILURE => {
-      self.sess_fail("认证失败：服务器拒绝用户名/密码")
+      // 载荷：byte 51 + string name-list（可继续的方法）+ bool partial_success
+      let reader = SshIn::new(payload, len)
+      let _ = reader.in_byte()
+      let methods = reader.in_string()
+      let methods_str = match methods {
+        Some(bs) => @utf8.decode_lossy(fa_to_bytes(bs))
+        None => ""
+      }
+      if methods_str.contains("password") && self.password.length() > 0 && not(self.auth_pw_sent) {
+        self.auth_pw_sent = true
+        let buf = msg_new()
+        buf_byte(buf, MSG_USERAUTH_REQUEST)
+        buf_string(buf, self.user)
+        buf_string(buf, "ssh-connection")
+        buf_string(buf, "password")
+        buf_byte(buf, 0)
+        buf_string(buf, self.password)
+        self.send_buf_msg(buf)
+      } else if methods_str.contains("publickey") && self.auth_pubkey_len > 0 && not(self.auth_pk_sent) {
+        // 构造待签名数据（RFC 4252 7）：
+        //   string session_id + USERAUTH_REQUEST（publickey、has_sig=true、不含最终签名字段）
+        self.auth_pk_sent = true
+        let buf = msg_new()
+        buf_u32(buf, self.session_id.length())
+        for i = 0; i < self.session_id.length(); i = i + 1 {
+          buf_byte(buf, self.session_id[i].to_int())
+        }
+        buf_byte(buf, MSG_USERAUTH_REQUEST)
+        buf_string(buf, self.user)
+        buf_string(buf, "ssh-connection")
+        buf_string(buf, "publickey")
+        buf_byte(buf, 1)
+        buf_string(buf, "ssh-ed25519")
+        // 公钥 blob = string("ssh-ed25519") + string(32 字节原始公钥)
+        buf_pubkey_blob(buf, self.auth_pubkey, self.auth_pubkey_len)
+        self.sigdata = buf.to_bytes()
+        self.phase = ST_SIGWAIT
+      } else {
+        self.sess_fail("认证失败：服务器拒绝用户名/密码（可用方法：" + methods_str + "）")
+      }
     }
     m if m == MSG_USERAUTH_SUCCESS => {
       // 开会话通道
@@ -968,6 +1050,81 @@ pub fn ssh_set_password(handle : Int, data : Bytes, len : Int) -> Int {
 #export_name("ssh_set_command")
 pub fn ssh_set_command(handle : Int, data : Bytes, len : Int) -> Int {
   set_string_field(handle, 2, data, len)
+}
+
+///|
+/// 设置 publickey 认证用的 ed25519 公钥（32 字节原始公钥）
+#export_name("ssh_set_auth_pubkey")
+pub fn ssh_set_auth_pubkey(handle : Int, data : Bytes, len : Int) -> Int {
+  match sess_of(handle) {
+    Some(s) => {
+      if len <= 0 || len > 64 {
+        return -1
+      }
+      for i = 0; i < len; i = i + 1 {
+        s.auth_pubkey[i] = data[i]
+      }
+      s.auth_pubkey_len = len
+      0
+    }
+    None => -1
+  }
+}
+
+///|
+/// 取出待签名数据（ST_SIGWAIT 时 JS 用私钥对其签名）
+#export_name("ssh_sig_request")
+pub fn ssh_sig_request(handle : Int, out : FixedArray[Byte], cap : Int) -> Int {
+  match sess_of(handle) {
+    Some(s) => {
+      let n = if s.sigdata.length() < cap { s.sigdata.length() } else { cap }
+      for i = 0; i < n; i = i + 1 {
+        out[i] = s.sigdata[i]
+      }
+      n
+    }
+    None => -1
+  }
+}
+
+///|
+/// JS 回传签名后，组装并发送 publickey 的 USERAUTH_REQUEST
+#export_name("ssh_set_signature")
+pub fn ssh_set_signature(handle : Int, data : Bytes, len : Int) -> Int {
+  match sess_of(handle) {
+    Some(s) => {
+      if s.phase != ST_SIGWAIT || len <= 0 {
+        return -1
+      }
+      s.sig = data[:len].to_bytes()
+      s.phase = ST_HANDSHAKE
+      let buf = msg_new()
+      buf_byte(buf, MSG_USERAUTH_REQUEST)
+      buf_string(buf, s.user)
+      buf_string(buf, "ssh-connection")
+      buf_string(buf, "publickey")
+      buf_byte(buf, 1)
+      buf_string(buf, "ssh-ed25519")
+      // 公钥 blob = string("ssh-ed25519") + string(32 字节原始公钥)
+      buf_pubkey_blob(buf, s.auth_pubkey, s.auth_pubkey_len)
+      // 签名字段 = string( string("ssh-ed25519") + string(签名字节) )
+      let sigblob = msg_new()
+      buf_string(sigblob, "ssh-ed25519")
+      let siglen = s.sig.length()
+      buf_u32(sigblob, siglen)
+      for i = 0; i < siglen; i = i + 1 {
+        buf_byte(sigblob, s.sig[i].to_int())
+      }
+      let sp = sigblob.to_bytes()
+      buf_u32(buf, sp.length())
+      for i = 0; i < sp.length(); i = i + 1 {
+        buf_byte(buf, sp[i].to_int())
+      }
+      s.send_buf_msg(buf)
+      0
+    }
+    None => -1
+  }
 }
 
 ///|

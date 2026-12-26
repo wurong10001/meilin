@@ -349,9 +349,59 @@ const handler = {
       return apiGitProxy(request, env)
     }
     if (url.pathname.startsWith('/api/ssh-tcp')) {
-      // Cloudflare Workers 没有原始 TCP（net.connect），无法做 SSH 中继；
-      // 本地 node 开发服务器（node index.js）单独实现了这个端点的 WebSocket 转发。
-      return json(501, { error: { message: '此环境不支持 SSH 中继：浏览器无法直连 TCP，需要 /api/ssh-tcp 的 WebSocket→TCP 转发（仅本地 node 服务器可用）' } })
+      // CF Worker：cloudflare:sockets 的 connect() 出站 TCP（只能连公网地址）。
+      // 探测请求（普通 GET）返回 426 提示需要 WebSocket 升级。
+      if (request.headers.get('Upgrade')?.toLowerCase() !== 'websocket') {
+        return json(426, { error: { message: '需要 WebSocket 升级才能使用 /api/ssh-tcp' } })
+      }
+      const host = url.searchParams.get('host')
+      const port = parseInt(url.searchParams.get('port') || '22', 10)
+      if (!host || !port || port < 1 || port > 65535) {
+        return json(400, { error: { message: '缺少或非法的 host/port 参数' } })
+      }
+      // 动态导入：本地 node 环境没有 cloudflare:sockets 模块，不能写成静态 import
+      const { connect } = await import('cloudflare:sockets')
+      const pair = new WebSocketPair()
+      const [client, server] = Object.values(pair)
+      server.accept()
+      // 出站 TCP；connect() 禁止连 CF IP / localhost / 私网 IP，失败时关 WS
+      const upstream = connect({ hostname: host, port }, { allowHalfOpen: true })
+      const opened = Promise.race([
+        upstream.opened,
+        new Promise((_, reject) => setTimeout(() => reject(new Error('upstream connect timeout')), 10000)),
+      ])
+      opened.then(
+        () => {},
+        () => { try { server.close(1011, 'upstream connect failed') } catch (e) {} },
+      )
+      // WS → TCP
+      server.addEventListener('message', async (ev) => {
+        try {
+          const writer = upstream.writable.getWriter()
+          await writer.write(new Uint8Array(ev.data))
+          writer.releaseLock()
+        } catch (e) { try { server.close() } catch (e) {} }
+      })
+      // TCP → WS
+      ;(async () => {
+        try {
+          const reader = upstream.readable.getReader()
+          for (;;) {
+            const { value, done } = await reader.read()
+            if (done) break
+            server.send(value)
+          }
+        } catch (e) {}
+        try { server.close() } catch (e) {}
+      })()
+      const closeUpstream = () => { try { upstream.close() } catch (e) {} }
+      server.addEventListener('close', closeUpstream)
+      server.addEventListener('error', closeUpstream)
+      return new Response(null, { status: 101, webSocket: client })
+    }
+    if (url.pathname.startsWith('/api/codespace-ssh')) {
+      // 连接 GitHub Codespace 需要 dev-tunnels SDK 与原始 TCP 流，仅本地 node 服务器支持。
+      return json(501, { error: { message: '此环境不支持 Codespace SSH 中继：需要 dev-tunnels 隧道连接（仅本地 node 服务器可用）' } })
     }
     if (url.pathname.startsWith('/api/')) return json(404, { error: { message: 'Not Found' } })
 
@@ -556,6 +606,20 @@ if (typeof process !== 'undefined' && process.versions?.node && !globalThis.CF_W
   http
     .createServer(async (req, res) => {
       const url = new URL(req.url, 'http://localhost')
+      // Codespace SSH 中继：dev-tunnels SDK 连接 + gRPC StartSSHServer + 流透传
+      if (url.pathname === '/api/codespace-ssh' && req.headers.upgrade === 'websocket') {
+        // 非静态导入：CF Worker 构建不会打包这个仅 node 使用的本地模块
+        const relayModule = await import('.' + '/codespace-relay.cjs').catch(() => null)
+        // CJS 模块经 ESM 动态 import 时导出挂在 .default 上
+        const relay = relayModule?.default || relayModule
+        if (!relay?.codespaceSshRelay) {
+          req.socket.write('HTTP/1.1 501 Not Implemented\r\nConnection: close\r\n\r\n')
+          req.socket.destroy()
+          return
+        }
+        relay.codespaceSshRelay(req, req.socket)
+        return
+      }
       // SSH 中继：WebSocket 升级或探测（普通 GET → 426 提示升级）
       if (url.pathname.startsWith('/api/ssh-tcp')) {
         if (req.headers.upgrade === 'websocket') {
