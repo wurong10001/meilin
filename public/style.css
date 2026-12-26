@@ -715,7 +715,17 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   font-size: 13px;
 }
 .github-auth-row button, .github-create-row button { margin: 0; flex: none; }
-.github-auth-row { justify-content: space-between; min-height: 58px; border-bottom: 1px solid var(--border); }
+/* 登录状态行：状态文字在上，操作按钮单独一行（窄屏不挤压） */
+.github-auth-row {
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 10px;
+  min-height: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.github-auth-row .github-auth-status { flex: none; }
 .github-auth-status { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
 .github-auth-status.is-error { color: var(--danger); }
 .github-setup[hidden], .github-dashboard[hidden], .github-auth-row [hidden] { display: none; }
