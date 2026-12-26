@@ -78,8 +78,12 @@
       }
     })
     if (window.FitAddon) {
-      fitAddon = new window.FitAddon()
-      term.loadAddon(fitAddon)
+      // xterm-addon-fit 的 UMD 包挂的是 {FitAddon: class}，真正构造函数在 .FitAddon 上
+      var FitAddonCtor = typeof window.FitAddon === 'function' ? window.FitAddon : window.FitAddon.FitAddon
+      if (typeof FitAddonCtor === 'function') {
+        fitAddon = new FitAddonCtor()
+        term.loadAddon(fitAddon)
+      }
     }
     term.open(host)
     return term
