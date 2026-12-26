@@ -298,6 +298,7 @@
     '  gh codespace stop -c 名称                停止 Codespace',
     '  gh codespace delete -c 名称              删除 Codespace（需确认）',
     '  gh codespace ssh -c 名称                 复制本机 SSH 命令',
+    '  ssh [user@]host [-p 端口] <命令>         远程执行（MoonBit wasm SSH 协议栈，需中继）',
     '  clear                   清屏',
     '示例：',
     '  ls | grep .js | wc -l',
@@ -595,6 +596,99 @@
     throw new Error('未知 Codespaces 子命令：' + (sub || '') + '\n可用：list / create / start / stop / delete / ssh')
   }
 
+  /* ssh [user@]host [-p port] <command...>：走 wasm SSH 协议栈 + WS 中继 */
+  async function cmdSsh(args) {
+    var meilinSsh = window.MeilinSSH
+    if (!meilinSsh) throw new Error('SSH 功能未加载（缺少 /ssh.js）')
+
+    // 解析参数
+    var user = ''
+    var host = ''
+    var port = 22
+    var rest = []
+    for (var i = 0; i < args.length; i++) {
+      var a = args[i]
+      if (a === '-p') {
+        var np = parseInt(args[i + 1], 10)
+        if (!np || np <= 0 || np > 65535) throw new Error('非法端口：' + args[i + 1])
+        port = np
+        i++
+      } else if (a.indexOf('-p') === 0 && a.length > 2) {
+        port = parseInt(a.slice(2), 10)
+        if (!port) throw new Error('非法端口：' + a)
+      } else if (rest.length === 0 && a.indexOf('@') > 0) {
+        var at = a.indexOf('@')
+        user = a.slice(0, at)
+        host = a.slice(at + 1)
+      } else if (rest.length === 0 && !host && a.indexOf('-') !== 0) {
+        host = a
+      } else {
+        rest.push(a)
+      }
+    }
+    var command = rest.join(' ')
+    // 引号重建：终端解析时去掉了引号，远程命令需要还原带空格/引号的参数
+    var requote = function (a) {
+      if (/[\s"'\\]/.test(a)) return '"' + a.replace(/(["\\])/g, '\\$1') + '"'
+      return a
+    }
+    command = rest.map(requote).join(' ')
+    if (!host) {
+      throw new Error('用法：ssh [user@]host [-p port] <command...>\n示例：ssh root@127.0.0.1 -p 2222 echo hello')
+    }
+    if (!user) {
+      // 没有显式 user@ 时用本机用户名兜底
+      user = 'root'
+    }
+    if (!command) {
+      throw new Error('当前仅支持 exec 模式（执行单条命令），请给出要执行的命令。\n示例：ssh ' + (user === 'root' && !args.length ? 'root@' : '') + host + ' ls -la')
+    }
+
+    // 传输层可用性：先探测中继（CF Worker 部署不支持原始 TCP）
+    var relay = await meilinSsh.probeRelay()
+    if (relay === meilinSsh.RELAY_UNSUPPORTED) {
+      throw new Error('此环境不支持 SSH：浏览器无法发起原始 TCP，需要 /api/ssh-tcp 中继（本地 node index.js 可用；Cloudflare Workers 不支持）')
+    }
+
+    // 密码：window.prompt（不落盘、不进历史）
+    var password = ''
+    try {
+      password = window.prompt('SSH 密码（' + user + '@' + host + (port === 22 ? '' : ':' + port) + '）：', '')
+    } catch (e) {}
+    if (password == null) throw new Error('已取消')
+    password = String(password || '')
+
+    var c = termColors()
+    if (term) term.write('\u001b[90m' + '连接 ' + user + '@' + host + ':' + port + ' …' + '\u001b[0m\r\n')
+
+    var collected = []
+    var result = await meilinSsh.exec({
+      host: host,
+      port: port,
+      user: user,
+      password: password,
+      command: command,
+      onOut: function (text) {
+        // 实时回显（xterm.js 已处理 \r\n）
+        if (term) term.write(text)
+        collected.push(text)
+      },
+      onInfo: function (msg) {
+        if (term && msg) term.write('\u001b[90m' + msg + '\u001b[0m\r\n')
+      }
+    })
+
+    var out = collected.join('')
+    if (result.status === 4) {
+      throw new Error(result.out ? result.out : 'SSH 协议错误')
+    }
+    if (result.status === 5) {
+      throw new Error('SSH 连接失败（' + host + ':' + port + '）')
+    }
+    if (term) term.write('\r\n\u001b[90m' + '退出码 ' + result.exit + '\u001b[0m\r\n')
+    return out
+  }
+
   /* ---------------- 主分发 ---------------- */
 
   async function runCommand(raw) {
@@ -890,6 +984,7 @@
     }
     if (cmd === 'git') return cmdGit(args)
     if (cmd === 'gh') return cmdGitHub(args)
+    if (cmd === 'ssh') return cmdSsh(args)
     if (cmd === 'clear') {
       if (term) term.clear()
       return ''

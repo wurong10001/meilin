@@ -17,15 +17,18 @@ fi
 (cd moonbit && PATH="$MOON_BIN:$PATH" moon build --target wasm --release ./bash)
 # libcurl 风格 wasm 网络库（对接 JS 网络代理）
 (cd moonbit && PATH="$MOON_BIN:$PATH" moon build --target wasm --release ./netcurl)
-# 搜索命令行工具（native）
+# SSH 协议栈（curve25519 + ed25519 验签 + chacha20-poly1305 + 密码认证 + exec）
+(cd moonbit && PATH="$MOON_BIN:$PATH" moon build --target wasm --release ./ssh)# 搜索命令行工具（native）
 (cd moonbit && PATH="$MOON_BIN:$PATH" moon build --target native --release ./search/cli)
 mkdir -p public/wasm bin
 cp moonbit/_build/wasm/release/build/sha1.wasm public/wasm/sha1.wasm
 cp moonbit/_build/wasm/release/build/bash/bash.wasm public/wasm/bash.wasm
 cp moonbit/_build/wasm/release/build/netcurl/netcurl.wasm public/wasm/netcurl.wasm
+cp moonbit/_build/wasm/release/build/ssh/ssh.wasm public/wasm/ssh.wasm
 cp moonbit/_build/native/release/build/search/cli/cli.exe bin/search
 chmod +x bin/search
 echo "build ok: public/wasm/sha1.wasm ($(wc -c < public/wasm/sha1.wasm) bytes)"
 echo "build ok: public/wasm/bash.wasm ($(wc -c < public/wasm/bash.wasm) bytes) — shell 解析器（bash 子集）"
 echo "build ok: public/wasm/netcurl.wasm ($(wc -c < public/wasm/netcurl.wasm) bytes) — libcurl 风格网络库"
+echo "build ok: public/wasm/ssh.wasm ($(wc -c < public/wasm/ssh.wasm) bytes) — SSH 协议栈"
 echo "build ok: bin/search ($(wc -c < bin/search) bytes) — 搜索命令行工具"

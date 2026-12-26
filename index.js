@@ -348,6 +348,11 @@ const handler = {
     if (url.pathname.startsWith('/api/git-proxy/') && (request.method === 'GET' || request.method === 'POST')) {
       return apiGitProxy(request, env)
     }
+    if (url.pathname.startsWith('/api/ssh-tcp')) {
+      // Cloudflare Workers 没有原始 TCP（net.connect），无法做 SSH 中继；
+      // 本地 node 开发服务器（node index.js）单独实现了这个端点的 WebSocket 转发。
+      return json(501, { error: { message: '此环境不支持 SSH 中继：浏览器无法直连 TCP，需要 /api/ssh-tcp 的 WebSocket→TCP 转发（仅本地 node 服务器可用）' } })
+    }
     if (url.pathname.startsWith('/api/')) return json(404, { error: { message: 'Not Found' } })
 
     // 其他路径：返回静态网页（CF Assets 托管）
@@ -420,9 +425,147 @@ if (typeof process !== 'undefined' && process.versions?.node && !globalThis.CF_W
   const cfg = getConfig(env)
   const PORT = parseInt(process.env.PORT || '3000', 10)
 
+  /* ---------------- /api/ssh-tcp：WebSocket → TCP 中继 ----------------
+   * 浏览器不能发起原始 TCP，SSH 协议字节经 WS 二进制帧透传。
+   * 仅本地开发服务器提供（CF Workers 无 net.connect）。 */
+  const nodeNet = await import('node:net')
+  const cryptoLib = await import('node:crypto')
+
+  function wsRelay(req, socket) {
+    const url = new URL(req.url, 'http://localhost')
+    const host = url.searchParams.get('host')
+    const port = parseInt(url.searchParams.get('port') || '22', 10)
+    if (!host || !port || port <= 0 || port > 65535) {
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
+      socket.destroy()
+      return
+    }
+    const key = req.headers['sec-websocket-key']
+    if (!key) {
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n')
+      socket.destroy()
+      return
+    }
+    // TCP 连接成功后再回 101，避免先握手再连不上时客户端误判
+    const upstream = nodeNet.connect(port, host, () => {
+      const accept = cryptoLib.createHash('sha1').update(key + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+      socket.write(
+        'HTTP/1.1 101 Switching Protocols\r\n' +
+        'Upgrade: websocket\r\n' +
+        'Connection: Upgrade\r\n' +
+        'Sec-WebSocket-Accept: ' + accept + '\r\n' +
+        '\r\n'
+      )
+    })
+    let upstreamClosed = false
+    function closeAll() {
+      try { upstream.destroy() } catch (e) {}
+      try { socket.destroy() } catch (e) {}
+    }
+    upstream.on('error', (e) => {
+      try {
+        socket.write('HTTP/1.1 502 Bad Gateway\r\nConnection: close\r\n\r\n')
+      } catch (e2) {}
+      closeAll()
+    })
+    upstream.on('close', () => {
+      upstreamClosed = true
+      sendWsFrame(socket, 0x08, Buffer.alloc(0)) // 主动发 close 帧
+      setTimeout(() => { try { socket.destroy() } catch (e) {} }, 200)
+    })
+    // TCP → WS（不加掩码，opcode 2 二进制）
+    upstream.on('data', (chunk) => {
+      if (!socket.writable) return
+      sendWsFrame(socket, 0x02, chunk)
+    })
+
+    // WS → TCP：解析客户端帧（必须去掩码）
+    let fragBuffer = Buffer.alloc(0)
+    socket.on('data', (buf) => {
+      try {
+        fragBuffer = Buffer.concat([fragBuffer, buf])
+        for (;;) {
+          if (fragBuffer.length < 2) return
+          const b0 = fragBuffer[0]
+          const fin = (b0 & 0x80) !== 0
+          const opcode = b0 & 0x0f
+          const masked = (fragBuffer[1] & 0x80) !== 0
+          let len = fragBuffer[1] & 0x7f
+          let off = 2
+          if (len === 126) {
+            if (fragBuffer.length < 4) return
+            len = fragBuffer.readUInt16BE(2)
+            off = 4
+          } else if (len === 127) {
+            if (fragBuffer.length < 10) return
+            const hi = fragBuffer.readUInt32BE(2)
+            const lo = fragBuffer.readUInt32BE(6)
+            len = hi * 0x100000000 + lo
+            off = 10
+          }
+          const maskLen = masked ? 4 : 0
+          if (fragBuffer.length < off + maskLen + len) return
+          let payload = fragBuffer.subarray(off + maskLen, off + maskLen + len)
+          if (masked) {
+            const mask = fragBuffer.subarray(off, off + 4)
+            payload = Buffer.from(payload) // 复制，避免改到原缓冲
+            for (let i = 0; i < payload.length; i++) payload[i] ^= mask[i % 4]
+          }
+          fragBuffer = fragBuffer.subarray(off + maskLen + len)
+          if (opcode === 0x08) { // close
+            closeAll()
+            return
+          }
+          if (opcode === 0x09) { // ping → pong
+            sendWsFrame(socket, 0x0a, payload)
+            continue
+          }
+          if (opcode === 0x01 || opcode === 0x02 || opcode === 0x00) {
+            if (payload.length && !upstreamClosed) upstream.write(payload)
+            continue
+          }
+          // 忽略其他控制帧
+        }
+      } catch (e) {
+        closeAll()
+      }
+    })
+    socket.on('error', closeAll)
+    socket.on('close', closeAll)
+  }
+
+  function sendWsFrame(socket, opcode, payload) {
+    const len = payload.length
+    let header = Buffer.alloc(2)
+    header[0] = 0x80 | opcode
+    if (len < 126) {
+      header[1] = len
+    } else if (len < 0x10000) {
+      header = Buffer.concat([header, Buffer.alloc(2)])
+      header[1] = 126
+      header.writeUInt16BE(len, 2)
+    } else {
+      header = Buffer.concat([header, Buffer.alloc(8)])
+      header[1] = 127
+      header.writeUInt32BE(Math.floor(len / 0x100000000), 2)
+      header.writeUInt32BE(len % 0x100000000, 6)
+    }
+    socket.write(Buffer.concat([header, payload]))
+  }
+
   http
     .createServer(async (req, res) => {
       const url = new URL(req.url, 'http://localhost')
+      // SSH 中继：WebSocket 升级或探测（普通 GET → 426 提示升级）
+      if (url.pathname.startsWith('/api/ssh-tcp')) {
+        if (req.headers.upgrade === 'websocket') {
+          wsRelay(req, req.socket)
+          return
+        }
+        res.writeHead(426, { 'Content-Type': 'application/json; charset=utf-8' })
+        res.end(JSON.stringify({ error: { message: '需要 WebSocket 升级才能使用 /api/ssh-tcp' } }))
+        return
+      }
       if (url.pathname.startsWith('/api/')) {
         const chunks = []
         for await (const c of req) chunks.push(c)
