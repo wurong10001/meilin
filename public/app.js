@@ -3060,6 +3060,9 @@
         web.textContent = '打开网页'
         actions.appendChild(web)
       }
+      actions.appendChild(githubActionButton('SSH 终端', '', function () {
+        openCodespaceSshTerminal(codespace.name)
+      }))
       actions.appendChild(githubActionButton('复制 SSH 命令', '', async function () {
         var copied = await copyText('gh codespace ssh -c ' + codespace.name)
         toast(copied ? '已复制 SSH 命令' : '复制失败，请检查浏览器剪贴板权限')
@@ -3105,6 +3108,32 @@
       githubSetStatus(githubErrorText(error), true)
       toast('Codespace 操作失败：' + githubErrorText(error))
     }
+  }
+
+  /** GitHub 面板：打开 Codespace SSH 终端。
+   *  流程：切工作模式 → 关 GitHub 面板 → 打开终端面板 → 通过 /api/codespace-ssh 中继真连，
+   *  用 wasm SSH 栈在 Codespace 里执行首条欢迎命令；之后可在终端输入框继续
+   *  输入 gh codespace ssh -c <名称> <命令> 执行更多命令（exec 模式） */
+  async function openCodespaceSshTerminal(code) {
+    var token = ''
+    try { token = window.localStorage.getItem('githubToken') || '' } catch (e) {}
+    if (!token) { toast('请先在 设置 → GitHub 登录 GitHub Token'); return }
+    if (!window.MeilinSSH || !window.MeilinSSH.execCodespace) { toast('SSH 组件（ssh.js）未加载'); return }
+    if (!window.Workspace) { toast('工作台组件（workspace.js）未加载'); return }
+    if (currentMode() !== 'workbench') setMode('workbench')
+    closeGitHub()
+    applyTerminalPanel(true, true)
+    try {
+      var opened = window.Workspace.open()
+      if (opened && opened.catch) opened.catch(function () {})
+    } catch (e) {}
+    // 等面板动画 + xterm fit 完成后执行首条命令（命令各段不能以 - 开头，会被参数解析丢弃）
+    setTimeout(function () {
+      var cmd = 'gh codespace ssh -c ' + code + ' echo [meilin] 已连接 ' + code + ' && whoami && pwd && ls'
+      window.Workspace.exec(cmd).catch(function (e) {
+        toast('Codespace SSH 失败：' + (e && e.message ? e.message : String(e)))
+      })
+    }, 450)
   }
 
   async function createGitHubCodespace() {
