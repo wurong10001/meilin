@@ -2751,7 +2751,19 @@
     initThinkingEffort()
   }
 
-  function openSettings() {
+  /** 设置页分类切换（Win10 风格左侧导航 + 右侧内容区） */
+  function switchSettingsCategory(cat) {
+    var modal = $('settings-modal')
+    if (!modal) return
+    modal.querySelectorAll('.settings-nav-item').forEach(function (btn) {
+      btn.classList.toggle('is-active', btn.getAttribute('data-cat') === cat)
+    })
+    modal.querySelectorAll('.settings-pane').forEach(function (pane) {
+      pane.hidden = pane.getAttribute('data-cat') !== cat
+    })
+  }
+
+  function openSettings(cat) {
     var s = state.settings
     $('s-model').value = s.serverModel || ''
     $('s-temp').value = typeof s.temperature === 'number' ? s.temperature : 0.7
@@ -2765,6 +2777,8 @@
     renderProviderList()
     // 思考强度滑条已移入输入框上方，这里按已存等级回填位置
     initThinkingEffort()
+    // onclick 直接绑定会把事件对象当第一个参数传入，只接受字符串分类名
+    switchSettingsCategory(typeof cat === 'string' && cat ? cat : 'general')
     slideOpen('settings-modal')
   }
 
@@ -3423,7 +3437,7 @@
     $('github-modal').querySelector('.modal-mask').onclick = closeGitHub
     $('github-open-settings').onclick = function () {
       slideClose('github-modal').then(function (closed) {
-        if (closed) openSettings()
+        if (closed) openSettings('github')
       })
     }
     $('github-logout').onclick = logoutGitHub
@@ -3708,6 +3722,11 @@
           saveAll()
         }
       }
+      // 设置页分类导航（Win10 风格）
+      var snavItems = document.querySelectorAll('#settings-modal .settings-nav-item')
+      snavItems.forEach(function (btn) {
+        btn.onclick = function () { switchSettingsCategory(btn.getAttribute('data-cat')) }
+      })
       applyMode()
     } catch (e) {
       console.error('Meilin 启动失败', e)

@@ -204,73 +204,115 @@
      <div class="modal-mask"></div>
      <div class="modal-body">
        <header class="modal-head"><h2 id="settings-title">设置</h2><button id="settings-close" class="btn-icon" aria-label="关闭设置">✕</button></header>
-       <div class="modal-form">
-         <!-- 我的模型提供商 -->
-         <section class="sec">
-           <h3>我的模型提供商</h3>
-           <div id="provider-list"></div>
-         </section>
+      <div class="modal-form">
+        <div class="settings-layout">
+          <!-- 左侧分类导航（Win10 设置风格） -->
+          <nav class="settings-nav" aria-label="设置分类">
+            <div class="settings-nav-user">
+              <svg width="28" height="28" viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="var(--accent-soft)"/><circle cx="12" cy="9.5" r="3.4" fill="var(--accent)"/><path d="M4.8 19.4c1.4-3.1 4.2-4.9 7.2-4.9s5.8 1.8 7.2 4.9" fill="var(--accent)"/></svg>
+              <span>Meilin 设置</span>
+            </div>
+            <button type="button" class="settings-nav-item is-active" data-cat="general">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19 12a7 7 0 0 0-.14-1.4l2-1.55-2-3.46-2.35.94A7 7 0 0 0 14.8 5.1L14.5 2.6h-4l-.3 2.5a7 7 0 0 0-1.7 1l-2.36-.94-2 3.46 2 1.55A7 7 0 0 0 5 12c0 .48.05.94.14 1.4l-2 1.55 2 3.46 2.35-.94a7 7 0 0 0 1.71.99l.3 2.5h4l.3-2.5a7 7 0 0 0 1.7-.99l2.36.94 2-3.46-2-1.55c.09-.46.14-.92.14-1.4Z"/></svg>
+              <span>通用</span>
+            </button>
+            <button type="button" class="settings-nav-item" data-cat="personal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="12" cy="12" r="8.6"/><path d="M12 3.4v17.2M3.4 12h17.2M12 12l6.2-6.2M12 12l-6.2 6.2"/></svg>
+              <span>个性化</span>
+            </button>
+            <button type="button" class="settings-nav-item" data-cat="models">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg>
+              <span>模型</span>
+            </button>
+            <button type="button" class="settings-nav-item" data-cat="github">
+              <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 1.8A10.2 10.2 0 0 0 1.8 12c0 4.5 2.9 8.3 7 9.7.5.1.7-.2.7-.5v-1.7c-2.9.6-3.5-1.2-3.5-1.2-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.7.4-1.1.6-1.4-2.3-.3-4.7-1.1-4.7-5 0-1.1.4-2 1-2.7-.1-.3-.5-1.4.1-2.8 0 0 .9-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .6 1.4.2 2.5.1 2.8.7.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.7 5 .4.3.7.9.7 1.9v2.7c0 .3.2.6.7.5a10.2 10.2 0 0 0 7-9.7A10.2 10.2 0 0 0 12 1.8Z"/></svg>
+              <span>GitHub</span>
+            </button>
+            <button type="button" class="settings-nav-item" data-cat="data">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><ellipse cx="12" cy="5.5" rx="8" ry="3"/><path d="M4 5.5V12c0 1.7 3.6 3 8 3s8-1.3 8-3V5.5M4 12v6.5c0 1.7 3.6 3 8 3s8-1.3 8-3V12"/></svg>
+              <span>数据</span>
+            </button>
+          </nav>
 
-         <!-- 添加提供商 -->
-         <section class="sec">
-           <h3>添加模型提供商</h3>
-           <label>名称<input id="p-name" type="text" placeholder="如：OpenAI / 本地 Ollama" /></label>
-           <label>域名（Base URL）<input id="p-base" type="text" placeholder="https://api.openai.com/v1" /></label>
-           <label>令牌（Token）<input id="p-key" type="password" placeholder="sk-…" autocomplete="off" /></label>
-           <label>模型 ID<input id="p-model-id" type="text" placeholder="如：gpt-4o、deepseek-chat" /></label>
-           <button id="p-add-manual" class="btn-line" type="button">手动添加此模型</button>
-           <button id="p-fetch" class="btn-line">获取支持的模型列表</button>
-           <div id="p-fetch-status" class="fetch-status"></div>
-           <div id="p-models" class="model-checks"></div>
-           <div class="modal-note">
-             可手动添加模型 ID，或获取模型列表后勾选；即使服务器没有配置免费模型，也能使用这里添加的第三方模型。
-             令牌只存在你本机浏览器，不会上传服务器。
-           </div>
-         </section>
+          <!-- 右侧内容区 -->
+          <div class="settings-panes">
+            <!-- 通用 -->
+            <section class="sec settings-pane" data-cat="general">
+              <h2 class="settings-pane-title">通用</h2>
+              <div class="theme-setting">
+                <div class="theme-label"><span>自动收集代码块</span><small>AI 回复完成后，把其中的代码块自动存入资料库</small></div>
+                <label class="switch"><input id="s-libauto" type="checkbox"><span class="sw-track"></span></label>
+              </div>
+              <div class="theme-setting">
+                <div class="theme-label"><span>联网搜索</span><small>聊天模式下向 AI 暴露 web_search 工具，是否检索由 AI 自行判断</small></div>
+                <label class="switch"><input id="s-websearch" type="checkbox"><span class="sw-track"></span></label>
+              </div>
+              <div class="theme-setting">
+                <div class="theme-label"><span>富媒体回复</span><small>允许 AI 输出可视化组件（对比表 / 流程图 / 图表 / 卡片）</small></div>
+                <label class="switch"><input id="s-richmedia" type="checkbox"><span class="sw-track"></span></label>
+              </div>
+              <label>默认免费模型<input id="s-model" type="text" list="model-options" placeholder="deepseek-chat" /><datalist id="model-options"></datalist></label>
+              <label>随机性（temperature）<input id="s-temp" type="number" min="0" max="2" step="0.1" /></label>
+              <label>系统提示词<textarea id="s-system" rows="3" placeholder="你是一个有用的助手"></textarea></label>
+            </section>
 
-         <section class="sec">
-           <h3>GitHub</h3>
-           <label>GitHub Token<input id="s-github-token" type="password" placeholder="粘贴 gh auth token 的输出" autocomplete="off" /></label>
-           <div class="modal-note">
-             在本机运行 <code>gh auth login</code>，再运行 <code>gh auth refresh -h github.com -s codespace,read:user</code> 获取权限，最后将 <code>gh auth token</code> 输出粘贴到此处。Token 保存在本机浏览器；插件代码可访问页面存储，请勿启用不可信插件。
-           </div>
-         </section>
+            <!-- 个性化 -->
+            <section class="sec settings-pane" data-cat="personal" hidden>
+              <h2 class="settings-pane-title">个性化</h2>
+              <div class="theme-setting">
+                <div class="theme-label">
+                  <span>外观</span>
+                  <small>选择界面配色</small>
+                </div>
+                <div class="theme-options" role="radiogroup" aria-label="外观主题">
+                  <button type="button" class="theme-option" data-theme="system" role="radio">跟随系统</button>
+                  <button type="button" class="theme-option" data-theme="light" role="radio">浅色</button>
+                  <button type="button" class="theme-option" data-theme="dark" role="radio">深色</button>
+                </div>
+              </div>
+            </section>
 
-         <!-- 通用 -->
-         <section class="sec general-theme">
-           <h3>通用</h3>
-           <div class="theme-setting">
-            <div class="theme-label"><span>自动收集代码块</span><small>AI 回复完成后，把其中的代码块自动存入资料库</small></div>
-            <label class="switch"><input id="s-libauto" type="checkbox"><span class="sw-track"></span></label>
-          </div>
-          <div class="theme-setting">
-            <div class="theme-label"><span>联网搜索</span><small>聊天模式下向 AI 暴露 web_search 工具，是否检索由 AI 自行判断</small></div>
-            <label class="switch"><input id="s-websearch" type="checkbox"><span class="sw-track"></span></label>
-          </div>
-          <div class="theme-setting">
-            <div class="theme-label"><span>富媒体回复</span><small>允许 AI 输出可视化组件（对比表 / 流程图 / 图表 / 卡片）</small></div>
-            <label class="switch"><input id="s-richmedia" type="checkbox"><span class="sw-track"></span></label>
-          </div>
-          <div class="theme-setting">
-             <div class="theme-label">
-               <span>外观</span>
-               <small>选择界面配色</small>
-             </div>
-             <div class="theme-options" role="radiogroup" aria-label="外观主题">
-               <button type="button" class="theme-option" data-theme="system" role="radio">跟随系统</button>
-               <button type="button" class="theme-option" data-theme="light" role="radio">浅色</button>
-               <button type="button" class="theme-option" data-theme="dark" role="radio">深色</button>
-             </div>
-           </div>
-           <label>默认免费模型<input id="s-model" type="text" list="model-options" placeholder="deepseek-chat" /><datalist id="model-options"></datalist></label>
-           <label>随机性（temperature）<input id="s-temp" type="number" min="0" max="2" step="0.1" /></label>
-                       <label>系统提示词<textarea id="s-system" rows="3" placeholder="你是一个有用的助手"></textarea></label>
+            <!-- 模型 -->
+            <section class="sec settings-pane" data-cat="models" hidden>
+              <h2 class="settings-pane-title">模型</h2>
+              <h3 class="settings-sub">我的模型提供商</h3>
+              <div id="provider-list"></div>
+              <h3 class="settings-sub">添加模型提供商</h3>
+              <label>名称<input id="p-name" type="text" placeholder="如：OpenAI / 本地 Ollama" /></label>
+              <label>域名（Base URL）<input id="p-base" type="text" placeholder="https://api.openai.com/v1" /></label>
+              <label>令牌（Token）<input id="p-key" type="password" placeholder="sk-…" autocomplete="off" /></label>
+              <label>模型 ID<input id="p-model-id" type="text" placeholder="如：gpt-4o、deepseek-chat" /></label>
+              <button id="p-add-manual" class="btn-line" type="button">手动添加此模型</button>
+              <button id="p-fetch" class="btn-line">获取支持的模型列表</button>
+              <div id="p-fetch-status" class="fetch-status"></div>
+              <div id="p-models" class="model-checks"></div>
+              <div class="modal-note">
+                可手动添加模型 ID，或获取模型列表后勾选；即使服务器没有配置免费模型，也能使用这里添加的第三方模型。
+                令牌只存在你本机浏览器，不会上传服务器。
+              </div>
+            </section>
 
-          </section>
+            <!-- GitHub -->
+            <section class="sec settings-pane" data-cat="github" hidden>
+              <h2 class="settings-pane-title">GitHub</h2>
+              <label>GitHub Token<input id="s-github-token" type="password" placeholder="粘贴 gh auth token 的输出" autocomplete="off" /></label>
+              <div class="modal-note">
+                在本机运行 <code>gh auth login</code>，再运行 <code>gh auth refresh -h github.com -s codespace,read:user</code> 获取权限，最后将 <code>gh auth token</code> 输出粘贴到此处。Token 保存在本机浏览器；插件代码可访问页面存储，请勿启用不可信插件。
+              </div>
+            </section>
 
-          <div class="modal-actions">
-            <button id="s-clear" class="btn-danger">清空全部对话</button>
-            <button id="s-save" class="btn-primary">保存</button>
+            <!-- 数据 -->
+            <section class="sec settings-pane" data-cat="data" hidden>
+              <h2 class="settings-pane-title">数据</h2>
+              <div class="theme-setting">
+                <div class="theme-label"><span>清空全部对话</span><small>删除所有聊天记录，此操作不可恢复</small></div>
+                <button id="s-clear" class="btn-danger" type="button">清空</button>
+              </div>
+            </section>
+
+            <div class="modal-actions settings-actions">
+              <button id="s-save" class="btn-primary">保存</button>
+            </div>
           </div>
         </div>
       </div>
