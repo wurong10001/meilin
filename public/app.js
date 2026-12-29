@@ -54,6 +54,18 @@
   var messagesEl = $('messages')
   var inputEl = $('input')
 
+  /** 触屏设备上程序化 focus() 会自动弹出软键盘（输入法），
+   *  所以「新建对话 / 删除对话 / 启动加载 / 切模式」这类非用户点输入框的场景，
+   *  在触屏上跳过聚焦；桌面端保持原有的自动聚焦行为 */
+  function isTouchDevice() {
+    return ('ontouchstart' in window) ||
+      (navigator.maxTouchPoints || 0) > 0 ||
+      (window.matchMedia && window.matchMedia('(pointer: coarse)').matches)
+  }
+  function focusInputIfDesktop() {
+    if (!isTouchDevice()) inputEl.focus()
+  }
+
   var SVG_ICONS = {
     pin: '<path d="m16 3 5 5-4 1-4 4 1 5-2 2-3-6-6-3 2-2 5 1 4-4z"/><path d="m9 15-5 5"/>',
     edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/>',
@@ -262,7 +274,7 @@
     renderSidebar()
     renderMessages()
     updateChatTitle()
-    inputEl.focus()
+    focusInputIfDesktop()  // 触屏上禁止自动聚焦，否则会自动弹出软键盘
     return c
   }
 
@@ -486,10 +498,10 @@
     if (mode === 'chat') {
       renderMessages()
       scrollToBottom()
-      inputEl.focus()
+      focusInputIfDesktop()
     } else {
       // 工作模式：保持聊天界面，不自动打开终端面板，用户可随时通过右上角按钮手动打开
-      inputEl.focus()
+      focusInputIfDesktop()
     }
   }
 
@@ -2506,7 +2518,7 @@
       var block = '\n\n【附件：' + file.name + '】\n```text\n' + text + '\n```'
       inputEl.value = (inputEl.value.trim() ? inputEl.value.trim() : '请阅读并处理这个附件：') + block
       autoGrow()
-      inputEl.focus()
+      focusInputIfDesktop()  // 触屏上添加附件后不自动弹软键盘
       toast('已添加 ' + file.name)
     } catch (e) {
       toast('读取附件失败')
@@ -3682,7 +3694,7 @@
     }).catch(function (e) {
       console.error('Meilin 服务初始化失败', e)
     })
-    inputEl.focus()
+    focusInputIfDesktop()  // 触屏上页面加载不自动弹软键盘
   }
 
   boot()
