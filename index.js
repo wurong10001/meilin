@@ -157,7 +157,7 @@ async function apiChat(request, cfg) {
   if (!upstream.ok || !upstream.body) {
     const text = await upstream.text().catch(() => '')
     if (upstream.status === 429) {
-      return json(429, { error: { message: '模型排队中（429），请稍后重试' + (text ? '：' + text.slice(0, 200) : '') } })
+      return json(429, { error: { message: '上游限流（429），正在自动排队重试' + (text ? '：' + text.slice(0, 200) : '') } })
     }
     return json(upstream.status || 502, {
       error: { message: `上游接口返回 ${upstream.status}：${text.slice(0, 300)}` }

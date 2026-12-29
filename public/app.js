@@ -39,7 +39,8 @@
       thinkingEffort: 'medium', // 思考强度：off/low/medium/high
       libraryAuto: true,        // 自动收集 AI 回复中的代码块到资料库
       mode: 'chat',             // 模式：chat（聊天）/ workbench（工作模式：VFS + Git + 工具）
-      webSearch: true           // 聊天模式联网搜索开关（默认开启，打开时强制模型调用 web_search）
+      webSearch: true,          // 聊天模式联网搜索开关（打开=向 AI 暴露 web_search 工具，是否调用由 AI 判断）
+      richMedia: true           // 富媒体回复开关（允许 AI 输出 widget 可视化组件）
     }),
     providers: LS.get('providers', []),  // [{id,name,baseURL,apiKey,models:[勾选],fetched:[全部]}]
     active: LS.get('activeModel', { type: 'server', model: '' }), // {type:'server'|'provider', pid, model}
@@ -881,6 +882,112 @@
     try { return JSON.stringify(JSON.parse(value), null, 2) } catch (e) { return value }
   }
 
+  /** 解析 web_search 结果条目数组；兼容：字符串/对象、直接数组或包一层 {result:[...]} */
+  function parseSearchItems(value) {
+    var obj = value
+    if (typeof value === 'string') {
+      try { obj = JSON.parse(value) } catch (e) { return null }
+    }
+    if (obj && typeof obj === 'object' && !Array.isArray(obj) && Array.isArray(obj.result)) obj = obj.result
+    if (!Array.isArray(obj)) return null
+    var items = obj.filter(function (it) {
+      return it && typeof it === 'object' && typeof it.url === 'string' && it.url
+    })
+    return items.length ? items : null
+  }
+
+  /** web_search 来源弹窗：点击卡片弹出 AI 获取到的内容，弹窗内「前往」按钮再跳转原文 */
+  var wsModalEl = null
+  function ensureWsModal() {
+    if (wsModalEl) return wsModalEl
+    wsModalEl = document.createElement('div')
+    wsModalEl.className = 'ws-modal'
+    wsModalEl.hidden = true
+    wsModalEl.innerHTML =
+      '<div class="ws-modal-mask"></div>' +
+      '<div class="ws-modal-card" role="dialog" aria-modal="true">' +
+      '<div class="ws-modal-head"><span class="ws-source-domain ws-modal-domain"></span>' +
+      '<button type="button" class="ws-modal-close">关闭</button></div>' +
+      '<div class="ws-modal-title"></div>' +
+      '<div class="ws-modal-snippet"></div>' +
+      '<div class="ws-modal-url"></div>' +
+      '<div class="ws-modal-actions"><a class="ws-modal-go" target="_blank" rel="noopener noreferrer">前往原文 ↗</a></div>' +
+      '</div>'
+    document.body.appendChild(wsModalEl)
+    wsModalEl.addEventListener('click', function (e) {
+      if (e.target.classList && e.target.classList.contains('ws-modal-mask')) closeWsModal()
+      if (e.target.closest && e.target.closest('.ws-modal-close')) closeWsModal()
+    })
+    return wsModalEl
+  }
+  function openWsModal(item) {
+    ensureWsModal()
+    wsModalEl.querySelector('.ws-modal-domain').textContent = item.domain + (item.engine ? ' · ' + item.engine : '')
+    wsModalEl.querySelector('.ws-modal-title').textContent = item.title
+    wsModalEl.querySelector('.ws-modal-snippet').textContent = item.snippet || '（AI 检索时该来源未返回摘要内容）'
+    wsModalEl.querySelector('.ws-modal-url').textContent = item.url
+    wsModalEl.querySelector('.ws-modal-go').setAttribute('href', item.url)
+    wsModalEl.hidden = false
+  }
+  function closeWsModal() {
+    if (wsModalEl) wsModalEl.hidden = true
+  }
+  // 事件委托立即绑定：点击任意来源卡片打开弹窗（卡片不再直接跳转）
+  document.addEventListener('click', function (e) {
+    var card = e.target.closest && e.target.closest('.ws-source')
+    if (!card) return
+    var url = card.getAttribute('data-ws-url')
+    if (!url) return
+    e.preventDefault()
+    openWsModal({
+      url: url,
+      title: card.getAttribute('data-ws-title') || url,
+      domain: card.getAttribute('data-ws-domain') || '',
+      engine: card.getAttribute('data-ws-engine') || '',
+      snippet: card.getAttribute('data-ws-snippet') || ''
+    })
+  })
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape') closeWsModal()
+  })
+
+  /** web_search 结果渲染成来源卡片（点击弹窗查看内容）；解析失败返回 null（由调用方退回原始 JSON） */
+  function renderWebSearchResult(value) {
+    var items = parseSearchItems(value)
+    if (!items) return null
+    var out = '<div class="ws-sources"><div class="ws-sources-title">来源 · ' + items.length + ' 条（点击查看 AI 获取的内容）</div>'
+    items.forEach(function (it) {
+      var host = it.source || ''
+      if (!host) { try { host = new URL(it.url).host } catch (e) {} }
+      out += '<button type="button" class="ws-source"' +
+        ' data-ws-url="' + esc(it.url) + '"' +
+        ' data-ws-title="' + esc(it.title || it.url) + '"' +
+        ' data-ws-domain="' + esc(host) + '"' +
+        ' data-ws-engine="' + esc(it.engine || '') + '"' +
+        ' data-ws-snippet="' + esc(it.snippet || '') + '">' +
+        '<span class="ws-source-domain">' + esc(host) + (it.engine ? ' · ' + esc(it.engine) : '') + '</span>' +
+        '<span class="ws-source-title">' + esc(it.title || it.url) + '</span>' +
+        (it.snippet ? '<span class="ws-source-snippet">' + esc(it.snippet) + '</span>' : '') +
+        '</button>'
+    })
+    out += '</div>'
+    return '<div class="tool-call-result-label">执行结果</div>' + out
+  }
+
+  /** 正文渲染：若整段是模型回显的 web_search 结果 JSON，渲染成来源列表而不是原始 JSON */
+  function renderAssistantText(text) {
+    var t = String(text || '').trim()
+    if (t.charAt(0) === '{' && t.indexOf('"web_search"') !== -1) {
+      try {
+        if (JSON.parse(t)) {
+          var html = renderWebSearchResult(t)
+          if (html) return html
+        }
+      } catch (e) { /* 非合法 JSON，按正常正文渲染 */ }
+    }
+    return MD.render(text)
+  }
+
   function renderToolCalls(toolCalls) {
     if (!toolCalls || !toolCalls.length) return ''
     var pending = toolCalls.filter(function (tool) { return tool.status !== 'completed' }).length
@@ -896,7 +1003,8 @@
             : tool.status === 'requested' ? '等待执行' : '正在生成调用'
         var args = formatToolArguments(tool.arguments || '')
         var resultHtml = tool.result === undefined ? '' :
-          '<div class="tool-call-result-label">执行结果</div><pre class="tool-call-result"><code>' + esc(formatToolArguments(tool.result)) + '</code></pre>'
+          (renderWebSearchResult(tool.result) ||
+            '<div class="tool-call-result-label">执行结果</div><pre class="tool-call-result"><code>' + esc(formatToolArguments(tool.result)) + '</code></pre>')
         var stateClass = tool.status === 'completed' ? ' tool-call-completed'
           : tool.status === 'requested' ? ' tool-call-requested'
             : tool.status === 'executing' ? ' tool-call-executing' : ' tool-call-running'
@@ -991,7 +1099,7 @@
     if (!hasTextEvent) {
       var clean = sanitizeContent(msg.content || '')
       splitThinking(clean).forEach(function (s) {
-        if (s.kind === 'text') out += MD.render(s.text)
+        if (s.kind === 'text') out += renderAssistantText(s.text)
       })
     }
     return out
@@ -1006,7 +1114,8 @@
         : tool.status === 'requested' ? '等待执行' : '正在生成调用'
     var args = formatToolArguments(tool.arguments || '')
     var resultHtml = tool.result === undefined ? '' :
-      '<div class="tool-call-result-label">执行结果</div><pre class="tool-call-result"><code>' + esc(formatToolArguments(tool.result)) + '</code></pre>'
+      (renderWebSearchResult(tool.result) ||
+        '<div class="tool-call-result-label">执行结果</div><pre class="tool-call-result"><code>' + esc(formatToolArguments(tool.result)) + '</code></pre>')
     var stateClass = tool.status === 'completed' ? ' tool-call-completed'
       : tool.status === 'requested' ? ' tool-call-requested'
         : tool.status === 'executing' ? ' tool-call-executing' : ' tool-call-running'
@@ -1036,7 +1145,7 @@
     })
     segs.forEach(function (s, i) {
       if (s.kind === 'text') {
-        out += MD.render(s.text)
+        out += renderAssistantText(s.text)
         return
       }
       // 未闭合，或「还在线且是最后一段」都算思考中
@@ -1748,19 +1857,22 @@
     // 明确要求模型不要输出内部标记和推理过程
     sys += '\n\n重要：直接给出最终答案，不要输出任何内部标签（如 <|channel|> <|analysis|> <assistant> 等），不要输出你的思考过程或分析笔记。'
     // 富媒体组件：当内容适合可视化时，输出 ```widget JSON 块，前端会渲染成卡片/表格/图表。
-    sys += '\n\n【富媒体组件】当回答包含对比、流程步骤、数据指标或列表时，你可以用 widget 代码块输出可视化组件（系统会自动渲染成卡片，用户无需任何操作）。仅在确实能提升可读性时使用，普通回答仍用常规 Markdown。语法是三个反引号加 widget，然后一行 JSON，再用三个反引号闭合。支持的类型：'
-    sys += '\n- compare 对比表：{"type":"compare","title":"标题","columns":["列1","列2"],"rows":[["a","b"]],"highlights":[0]}'
-    sys += '\n- flow 流程步骤：{"type":"flow","title":"标题","steps":[{"title":"步骤","desc":"说明"}]}'
-    sys += '\n- chart 柱状图：{"type":"chart","title":"标题","unit":"","items":[{"label":"A","value":10}]}'
-    sys += '\n- cards 卡片：{"type":"cards","title":"标题","cards":[{"title":"标题","body":"内容","badge":"标签"}]}'
-    sys += '\n- kpi 指标卡：{"type":"kpi","title":"标题","items":[{"label":"名称","value":"12","hint":"说明"}]}'
-    sys += '\nJSON 必须是合法且可被 JSON.parse 解析的；字段值都用字符串文本，不要写 HTML 或脚本。'
-    // 联网搜索引导：聊天模式下，若用户打开联网开关或工具可用，提示模型在时效性问题上主动搜索
+    // 受设置里的「富媒体回复」开关控制（默认开启）
+    if (state.settings.richMedia !== false) {
+      sys += '\n\n【富媒体组件】当回答包含对比、流程步骤、数据指标或列表时，你可以用 widget 代码块输出可视化组件（系统会自动渲染成卡片，用户无需任何操作）。仅在确实能提升可读性时使用，普通回答仍用常规 Markdown。语法是三个反引号加 widget，然后一行 JSON，再用三个反引号闭合。支持的类型：'
+      sys += '\n- compare 对比表：{"type":"compare","title":"标题","columns":["列1","列2"],"rows":[["a","b"]],"highlights":[0]}'
+      sys += '\n- flow 流程步骤：{"type":"flow","title":"标题","steps":[{"title":"步骤","desc":"说明"}]}'
+      sys += '\n- chart 柱状图：{"type":"chart","title":"标题","unit":"","items":[{"label":"A","value":10}]}'
+      sys += '\n- cards 卡片：{"type":"cards","title":"标题","cards":[{"title":"标题","body":"内容","badge":"标签"}]}'
+      sys += '\n- kpi 指标卡：{"type":"kpi","title":"标题","items":[{"label":"名称","value":"12","hint":"说明"}]}'
+      sys += '\nJSON 必须是合法且可被 JSON.parse 解析的；字段值都用字符串文本，不要写 HTML 或脚本。'
+    }
+    // 联网搜索引导：聊天模式下打开开关 = 向 AI 暴露 web_search 工具，是否调用由 AI 判断
     var hasWebSearch = (window.Plugins && Plugins.tools && Plugins.tools.list &&
       Plugins.tools.list().some(function (t) { return t && t.function && t.function.name === 'web_search' }))
     if (hasWebSearch) {
       if (currentMode() === 'chat' && state.settings.webSearch !== false) {
-        sys += '\n\n【联网搜索：已开启】用户已打开联网搜索。本次回答你必须先调用 web_search 工具检索相关信息，再基于检索结果作答，并在回答中注明信息来源。'
+        sys += '\n\n【联网搜索：已开启】web_search 工具已可用。是否调用由你判断：涉及时效性信息（新闻、价格、天气、近期事件、最新政策/版本）、你不确定的事实或需要外部数据时主动调用检索，并在回答中注明信息来源；普通常识性对话无需调用。'
       } else {
         sys += '\n\n【联网搜索】你具备 web_search 工具。当问题涉及时效性信息（新闻、价格、天气、近期事件、最新政策/版本）、你不确定的事实或需要外部数据时，主动调用 web_search 检索后再回答；普通常识性对话无需搜索。'
       }
@@ -1784,8 +1896,8 @@
     return arr
   }
 
-  /** 按当前选中模型发请求 */
-  function requestChat(messages, onDelta, signal, onUsage, tools, onToolCalls, onEventLog, allowForceTools) {
+  /** 按当前选中模型发请求（onQueueNotice：429 自动重试时回调，用于在 UI 上显示「排队中」） */
+  function requestChat(messages, onDelta, signal, onUsage, tools, onToolCalls, onEventLog, allowForceTools, onQueueNotice) {
     var a = state.active
     var temperature = typeof state.settings.temperature === 'number' ? state.settings.temperature : 0.7
     var thinkingEffort = getCurrentThinkingEffort()
@@ -1799,24 +1911,50 @@
     if (a && a.type === 'nim') bodyObj.channel = 'nim'
     if (tools && tools.length) {
       bodyObj.tools = tools
-      // 只有用户主动发起的首轮才允许强制工具；回传工具结果的后续轮次必须改成 auto，
-      // 否则模型被 required 逼着继续调工具，无法基于结果输出总结。
-      var forceTools = allowForceTools !== false &&
-        (currentMode() === 'workbench' || (currentMode() === 'chat' && state.settings.webSearch !== false))
+      // 只有工作模式强制工具；聊天模式下联网开关只是"暴露工具"，tool_choice=auto，
+      // 是否调用 web_search 由模型自行判断（回传工具结果的轮次也必须是 auto）。
+      var forceTools = allowForceTools !== false && currentMode() === 'workbench'
       bodyObj.tool_choice = forceTools ? 'required' : 'auto'
+    }
+
+    // 429 自动排队重试：最多 5 次，指数递增等待（5s/10s/15s/20s/25s）。
+    // 重试期间通过 onQueueNotice 通知 UI 显示「排队中」；一旦收到过任何流内容则不再重试
+    //（避免重复输出），直接把错误抛给上层。
+    var MAX_QUEUE_RETRY = 5
+    var queueRetryCount = 0
+    var gotDelta = false
+    function trackDelta(text) { gotDelta = true; onDelta(text) }
+    function isQueueError(error) {
+      return error && error.name !== 'AbortError' &&
+        (error.status === 429 || /(^|[^\d])429[^\d]/.test(String(error && error.message || '').slice(0, 40)))
+    }
+    function withQueueRetry(runOnce) {
+      function attempt() {
+        return runOnce().catch(function (error) {
+          if (!isQueueError(error) || gotDelta || queueRetryCount >= MAX_QUEUE_RETRY) throw error
+          queueRetryCount++
+          if (typeof onQueueNotice === 'function') {
+            try { onQueueNotice(queueRetryCount, MAX_QUEUE_RETRY) } catch (e) {}
+          }
+          return new Promise(function (resolve) { setTimeout(resolve, 5000 * queueRetryCount) }).then(attempt)
+        })
+      }
+      return attempt()
     }
 
     var retriedEffort = false
     function fetchWithEffortFallback(url, init) {
-      return fetchSSE(url, init, onDelta, signal, onUsage, onToolCalls, onEventLog).catch(function (error) {
-        if (retriedEffort) throw error
-        var supported = extractEffortListFromError(error)
-        if (!supported) throw error
-        retriedEffort = true
-        rememberModelEfforts(a, supported)
-        bodyObj.thinking_effort = getCurrentThinkingEffort()
-        toast('已按当前模型支持的思考强度自动调整并重试')
-        return fetchSSE(url, Object.assign({}, init, { body: JSON.stringify(bodyObj) }), onDelta, signal, onUsage, onToolCalls, onEventLog)
+      return withQueueRetry(function () {
+        return fetchSSE(url, init, trackDelta, signal, onUsage, onToolCalls, onEventLog).catch(function (error) {
+          if (retriedEffort) throw error
+          var supported = extractEffortListFromError(error)
+          if (!supported) throw error
+          retriedEffort = true
+          rememberModelEfforts(a, supported)
+          bodyObj.thinking_effort = getCurrentThinkingEffort()
+          toast('已按当前模型支持的思考强度自动调整并重试')
+          return fetchSSE(url, Object.assign({}, init, { body: JSON.stringify(bodyObj) }), trackDelta, signal, onUsage, onToolCalls, onEventLog)
+        })
       })
     }
 
@@ -2147,6 +2285,25 @@
       renderCurrentMessage()
     }
 
+    /** 429 自动重试期间在消息气泡里显示「排队中」（收到正文后 renderCurrentMessage 会自动覆盖掉） */
+    function showQueueNotice(n, max) {
+      var content = node.querySelector('.content')
+      if (!content) return
+      if (!typingShown) {
+        typingShown = true
+        var tp = node.querySelector('.typing')
+        if (tp) tp.remove()
+      }
+      var q = content.querySelector('.queue-notice')
+      if (!q) {
+        q = document.createElement('div')
+        q.className = 'queue-notice'
+        content.appendChild(q)
+      }
+      q.textContent = '排队中 · 第 ' + n + '/' + max + ' 次自动重试…'
+      scrollToBottom()
+    }
+
     /* 把工具执行结果作为一条 tool 消息再给模型，并继续流式（最多 3 轮，避免死循环） */
     async function continueWithTools(toolCalls) {
       toolRound++
@@ -2167,7 +2324,8 @@
         tools,
         updateToolCalls,
         handleEvent,
-        false // 回传工具结果的轮次不强制工具，让模型生成总结
+        false, // 回传工具结果的轮次不强制工具，让模型生成总结
+        showQueueNotice
       )
       return result
     }
@@ -2193,7 +2351,9 @@
       },
       tools,
       updateToolCalls,
-      handleEvent
+      handleEvent,
+      undefined,
+      showQueueNotice
     )
       .then(async function (result) {
         // 处理工具调用（最多 3 轮）
@@ -3477,6 +3637,16 @@
         wsCheck.checked = state.settings.webSearch !== false
         wsCheck.onchange = function () {
           state.settings.webSearch = wsCheck.checked
+          saveAll()
+        }
+      }
+      // 富媒体回复开关（默认开启）
+      if (typeof state.settings.richMedia !== 'boolean') state.settings.richMedia = true
+      var rmCheck = $('s-richmedia')
+      if (rmCheck) {
+        rmCheck.checked = state.settings.richMedia !== false
+        rmCheck.onchange = function () {
+          state.settings.richMedia = rmCheck.checked
           saveAll()
         }
       }

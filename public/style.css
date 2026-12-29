@@ -2444,3 +2444,70 @@ pre.code {
   .mode-chip { padding: 7px 5px; font-size: 12px; }
   .model-chip { max-width: 46%; }
 }
+
+/* ===== web_search 工具结果：来源卡片（点击打开原文） ===== */
+.ws-sources { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 4px; }
+.ws-sources-title { font-size: 12px; font-weight: 600; color: var(--muted); }
+.ws-source {
+  display: block; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--bg-elevated); color: var(--fg); text-decoration: none;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+.ws-source:hover { background: var(--bg-soft); border-color: var(--accent); transform: translateY(-1px); }
+.ws-source-domain {
+  display: inline-block; font-size: 11px; color: var(--accent); background: var(--accent-soft);
+  padding: 1px 6px; border-radius: 6px; margin-bottom: 4px; max-width: 100%;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.ws-source-title { display: block; font-size: 13px; font-weight: 600; line-height: 1.45; margin-bottom: 2px; }
+.ws-source-snippet {
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  font-size: 12px; color: var(--muted); line-height: 1.5;
+}
+
+/* ===== 429 自动重试：排队中提示 ===== */
+.queue-notice {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--muted); padding: 6px 0;
+}
+.queue-notice::before {
+  content: ''; flex: none; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--accent); animation: queue-pulse 1.2s ease-in-out infinite;
+}
+@keyframes queue-pulse { 0%, 100% { opacity: 0.25; transform: scale(0.85); } 50% { opacity: 1; transform: scale(1); } }
+
+/* ===== web_search 来源弹窗：点击卡片展示 AI 获取的内容 ===== */
+.ws-modal { position: fixed; inset: 0; z-index: 200; display: flex; align-items: center; justify-content: center; }
+.ws-modal[hidden] { display: none; }
+.ws-modal-mask { position: absolute; inset: 0; background: rgba(0, 0, 0, 0.45); backdrop-filter: blur(2px); }
+.ws-modal-card {
+  position: relative; width: min(560px, calc(100vw - 32px)); max-height: 76vh;
+  display: flex; flex-direction: column; overflow: hidden;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: var(--shadow); padding: 16px 18px;
+  animation: ws-modal-in 0.18s ease-out;
+}
+@keyframes ws-modal-in { from { opacity: 0; transform: translateY(10px) scale(0.98); } to { opacity: 1; transform: none; } }
+.ws-modal-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 10px; }
+.ws-modal-close {
+  flex: none; border: 1px solid var(--border); background: var(--bg-soft); color: var(--muted);
+  border-radius: 8px; padding: 4px 12px; font-size: 12px; cursor: pointer;
+}
+.ws-modal-close:hover { background: var(--bg-hover); color: var(--fg); }
+.ws-modal-title { font-size: 15px; font-weight: 700; line-height: 1.5; margin-bottom: 8px; }
+.ws-modal-snippet {
+  flex: 1; min-height: 0; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+  font-size: 13px; line-height: 1.7; color: var(--fg);
+  background: var(--bg-soft); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px;
+}
+.ws-modal-url {
+  font-size: 11px; color: var(--muted); word-break: break-all; line-height: 1.5; margin-bottom: 12px;
+}
+.ws-modal-actions { display: flex; justify-content: flex-end; }
+.ws-modal-go {
+  display: inline-flex; align-items: center; gap: 6px;
+  background: var(--accent); color: var(--accent-fg); text-decoration: none;
+  border-radius: 9px; padding: 8px 16px; font-size: 13px; font-weight: 600;
+  transition: filter 0.15s ease, transform 0.15s ease;
+}
+.ws-modal-go:hover { filter: brightness(1.08); transform: translateY(-1px); }
