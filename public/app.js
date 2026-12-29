@@ -1497,6 +1497,22 @@
     })
   }
 
+  /** 用户发送消息后，把视口立即跳到该用户消息的位置（而不是底部），
+   *  尤其是用户正在上方翻看历史时，保证能看到自己刚发的消息和回复。
+   *  临时禁用 CSS 平滑动画瞬时到位，避免与流式期间的 scrollToBottom 动画竞争 */
+  function scrollToLastUserMessage() {
+    requestAnimationFrame(function () {
+      var msgs = messagesEl.querySelectorAll('.msg.user')
+      var last = msgs[msgs.length - 1]
+      if (!last) return
+      var rect = last.getBoundingClientRect()
+      var base = messagesEl.getBoundingClientRect()
+      messagesEl.style.scrollBehavior = 'auto'
+      messagesEl.scrollTop = Math.max(messagesEl.scrollTop + rect.top - base.top - 8, 0)
+      messagesEl.style.scrollBehavior = ''
+    })
+  }
+
   function autoGrow() {
     inputEl.style.height = 'auto'
     inputEl.style.height = Math.min(inputEl.scrollHeight, 200) + 'px'
@@ -2174,6 +2190,7 @@
     autoGrow()
     renderSidebar()
     renderMessages()
+    scrollToLastUserMessage()  // 发消息后视口跳到用户消息位置
     streamReply(c)
   }
 
