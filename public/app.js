@@ -2779,6 +2779,8 @@
     initThinkingEffort()
     // onclick 直接绑定会把事件对象当第一个参数传入，只接受字符串分类名
     switchSettingsCategory(typeof cat === 'string' && cat ? cat : 'general')
+    var sm = $('settings-modal')
+    if (sm) sm.classList.remove('settings-detail')  // 打开时回到分类列表（移动端）
     slideOpen('settings-modal')
   }
 
@@ -3460,6 +3462,7 @@
         saveAll()
       }
     })
+    $('new-chat-icon').onclick = function () { newChat(true); closeSidebarMobile() }
     $('new-chat').onclick = function () { newChat(true); closeSidebarMobile() }
     $('quick-new-chat').onclick = function () { newChat(true) }
     $('collapse-btn').onclick = closeSidebarMobile
@@ -3722,11 +3725,21 @@
           saveAll()
         }
       }
-      // 设置页分类导航（Win10 风格）
-      var snavItems = document.querySelectorAll('#settings-modal .settings-nav-item')
+      // 设置页分类导航（Win10 风格；移动端点击分类后全屏覆盖显示内容）
+      var smodal = $('settings-modal')
+      var snavItems = smodal ? smodal.querySelectorAll('.settings-nav-item') : []
       snavItems.forEach(function (btn) {
-        btn.onclick = function () { switchSettingsCategory(btn.getAttribute('data-cat')) }
+        btn.onclick = function () {
+          switchSettingsCategory(btn.getAttribute('data-cat'))
+          smodal.classList.add('settings-detail')  // 移动端进入全屏详情页（桌面端该类无视觉效果）
+        }
       })
+      var sback = $('settings-back')
+      if (sback) {
+        sback.onclick = function () {
+          if (smodal) smodal.classList.remove('settings-detail')
+        }
+      }
       applyMode()
     } catch (e) {
       console.error('Meilin 启动失败', e)

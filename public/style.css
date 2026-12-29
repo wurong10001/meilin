@@ -2549,21 +2549,33 @@ pre.code {
 /* 数据分类里的清空按钮靠右 */
 .settings-pane[data-cat="data"] .theme-setting { align-items: center; }
 
+/* 桌面端隐藏返回按钮 */
+.settings-back { display: none; }
+
 @media (max-width: 640px) {
+  /* 移动端：分类列表全屏；点击分类后详情页全屏覆盖（Win10 手机风格） */
   .settings-layout { flex-direction: column; }
   .settings-nav {
-    width: 100%; display: flex; gap: 4px; overflow-x: auto; overflow-y: hidden;
-    border-right: 0; border-bottom: 1px solid var(--border); padding: 8px 10px;
+    width: 100%; flex: 1; display: block; overflow-y: auto;
+    border-right: 0; border-bottom: 0; padding: 10px 12px 16px;
   }
-  .settings-nav-user { display: none; }
-  .settings-nav-item {
-    width: auto; flex: none; padding: 7px 12px; font-size: 13px; border-radius: 999px;
-    border: 1px solid var(--border); background: var(--bg-elevated);
+  .settings-nav-item { padding: 14px 14px; font-size: 15px; }
+  /* 未进入详情时只显示分类列表 */
+  #settings-modal.settings-detail .settings-nav { display: none; }
+  #settings-modal:not(.settings-detail) .settings-panes { display: none; }
+  /* 详情页全屏覆盖 */
+  #settings-modal.settings-detail .settings-panes {
+    display: flex; flex-direction: column;
+    padding: 12px 14px calc(16px + env(safe-area-inset-bottom));
+    overflow-y: auto;
   }
-  .settings-nav-item.is-active { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
-  .settings-nav-item.is-active::before { display: none; }
-  .settings-nav-item svg { width: 14px; height: 14px; }
-  .settings-panes { padding: 14px 14px 18px; }
+  .settings-back {
+    display: inline-flex; align-items: center; gap: 6px; flex: none;
+    margin: 0 0 12px -8px; padding: 7px 10px;
+    border: 0; border-radius: 8px; background: transparent;
+    color: var(--accent); font-size: 14px; font-weight: 600; cursor: pointer;
+  }
+  .settings-back:active { background: var(--bg-hover); }
 }
 
 /* 设置弹窗：让 Win10 布局占满面板高度，滚动交给右侧内容区 */
